@@ -951,18 +951,28 @@ export function buildActionPlan(args: {
     (s) => s.category === "review" && s.status === "missing",
   );
   if (missingReviews.length > 0 && actions.length < maxActions) {
-    const top = missingReviews[0]!;
-    const totalHits = missingReviews.slice(0, 2).reduce((n, s) => n + s.answersCiting, 0);
+    const pickedReviews: typeof missingReviews = [];
+    const seenReviewDomains = new Set<string>();
+    for (const s of missingReviews) {
+      if (seenReviewDomains.has(s.domain)) continue;
+      seenReviewDomains.add(s.domain);
+      pickedReviews.push(s);
+      if (pickedReviews.length >= 2) break;
+    }
+    const top = pickedReviews[0]!;
+    const totalHits = missingReviews
+      .filter((s) => seenReviewDomains.has(s.domain))
+      .reduce((n, s) => n + s.answersCiting, 0);
     const comps = [...new Set(missingReviews.flatMap((s) => s.competitorsPresent))].slice(0, 4);
     actions.push({
       key: `offsite-review:${top.domain}`,
       priority: actions.length + 1,
       bucket: "Off-Site",
-      impact: `Covers ${totalHits} / ${top.totalAnswers} answers`,
-      title: `Strengthen ${args.brandName}'s presence on ${missingReviews.slice(0, 2).map((s) => s.domain).join(" & ")}`,
-      summary: `Review marketplaces were retrieved across ${totalHits} answers where ${comps.length ? comps.join(", ") : "competitors"} surfaced and ${args.brandName} was not detected in the cited listing.`,
+      impact: `Covers ${Math.min(totalHits, top.totalAnswers)} / ${top.totalAnswers} answers`,
+      title: `Strengthen ${args.brandName}'s presence on ${pickedReviews.map((s) => s.domain).join(" & ")}`,
+      summary: `Review marketplaces were retrieved across ${Math.min(totalHits, top.totalAnswers)} answers where ${comps.length ? comps.join(", ") : "competitors"} surfaced and ${args.brandName} was not detected in the cited listing.`,
       evidence: `Top cited listing: ${top.domain}${top.displayPath} (${top.answersCiting}/${top.totalAnswers} answers across ${top.providers.join(", ")}).`,
-      urls: missingReviews.slice(0, 2).map((s) => s.url),
+      urls: pickedReviews.map((s) => s.url),
       outreach: `Audit your category tags on ${top.domain} so ${args.brandName} appears in every category buyers ask about, refresh product descriptions with current 2026 capabilities, and invite recent customers to leave verified reviews mentioning those exact use cases.`,
       agentPrompt: null,
     });
@@ -973,14 +983,21 @@ export function buildActionPlan(args: {
     (s) => s.category === "editorial" && s.status === "missing",
   );
   if (missingEditorial.length > 0 && actions.length < maxActions) {
-    const picked = missingEditorial.slice(0, 2);
+    const picked: typeof missingEditorial = [];
+    const seenEdDomains = new Set<string>();
+    for (const s of missingEditorial) {
+      if (seenEdDomains.has(s.domain)) continue;
+      seenEdDomains.add(s.domain);
+      picked.push(s);
+      if (picked.length >= 2) break;
+    }
     const totalHits = picked.reduce((n, s) => n + s.answersCiting, 0);
     const comps = [...new Set(picked.flatMap((s) => s.competitorsPresent))].slice(0, 4);
     actions.push({
       key: `offsite-editorial:${picked[0]!.domain}`,
       priority: actions.length + 1,
       bucket: "Off-Site",
-      impact: `Covers ${totalHits} / ${picked[0]!.totalAnswers} answers`,
+      impact: `Covers ${Math.min(totalHits, picked[0]!.totalAnswers)} / ${picked[0]!.totalAnswers} answers`,
       title: `Get listed on ${picked.map((s) => s.domain).join(" & ")}`,
       summary: `AI engines repeatedly pulled these third-party comparison pages (${picked.map((s) => `${s.domain} (${s.answersCiting}×)`).join(", ")}) where ${comps.length ? comps.join(", ") : "rivals"} appear and ${args.brandName} is missing.`,
       evidence: `Retrieved by ${[...new Set(picked.flatMap((s) => s.providers))].join(", ")}.`,
