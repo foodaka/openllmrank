@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getBrands, getSubscription, longDate } from "@/lib/dashboard-data";
+import { getBrands, getSubscription, isSharedAccess, longDate } from "@/lib/dashboard-data";
 import { weeklyMaxBrands } from "@/lib/brand-writes";
 
 // Billing (E6). Read-only by design: Stripe is the source of truth and the
@@ -14,6 +14,22 @@ const STATUS_COPY: Record<string, string> = {
 };
 
 export default async function BillingPage() {
+  if (await isSharedAccess()) {
+    return (
+      <>
+        <span className="kicker">Billing</span>
+        <h1 className="standfirst">The account owner manages billing.</h1>
+        <p className="sub">
+          You have shared access to this account. Ask its owner to change the
+          plan or the card.
+        </p>
+        <p>
+          <Link href="/dashboard">Back to dashboard</Link>
+        </p>
+      </>
+    );
+  }
+
   const [subscription, brands] = await Promise.all([getSubscription(), getBrands()]);
 
   if (!subscription || subscription.status === "canceled") {

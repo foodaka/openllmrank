@@ -8,7 +8,7 @@ import { QuestionResearch } from "../../_components/question-research";
 // Question research: which buyer questions are worth tracking for this
 // brand, ranked by Google and AI-assistant demand. Subscribers run
 // searches; the page itself (recent searches, a saved search) is readable
-// by the brand's owner either way.
+// by the brand's owner and members either way.
 
 export default async function QuestionResearchPage({
   params,
@@ -25,7 +25,7 @@ export default async function QuestionResearchPage({
   const supabase = await userClient();
   const [{ data: row }, subscription] = await Promise.all([
     supabase.from("brands").select("config_jsonb").eq("id", brandId).maybeSingle(),
-    getSubscription(),
+    getSubscription(brand.user_id),
   ]);
   const config = HostedConfigSchema.safeParse(row?.config_jsonb);
   const tracked = config.success ? config.data.prompts : [];

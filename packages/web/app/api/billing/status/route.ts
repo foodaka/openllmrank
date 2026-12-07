@@ -16,6 +16,7 @@ export async function GET() {
   const { data, error } = await supabase
     .from("subscriptions")
     .select("status,current_period_end")
+    .eq("user_id", user.id)
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();

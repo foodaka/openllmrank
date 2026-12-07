@@ -36,7 +36,6 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
   const result = await trackPrompt({
     user: supabase,
     service: serviceClient(),
-    userId: user.id,
     brandId,
     question: parsed.data.question,
   });

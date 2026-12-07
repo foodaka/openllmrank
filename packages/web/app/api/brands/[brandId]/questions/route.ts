@@ -18,7 +18,7 @@ import {
 // GET  /api/brands/<id>/questions?search=<id>  -> a previous search
 //
 // Subscribers only: every new search spends DataForSEO credit. Durable
-// per-user quota and the 7-day cache live in lib/question-research.ts; the
+// per-account quota and the 7-day cache live in lib/question-research.ts; the
 // in-memory limiter here is only a burst brake.
 
 export const dynamic = "force-dynamic";
@@ -37,14 +37,16 @@ async function ownedBrand(brandId: string) {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return { ok: false as const, response: json({ error: "Sign in" }, 401) };
-  // RLS: a brand the caller does not own reads as absent.
+  // RLS: a brand outside the caller's accounts reads as absent.
   const { data: brand } = await supabase
     .from("brands")
-    .select("id,archived_at")
+    .select("id,user_id,archived_at")
     .eq("id", brandId)
     .maybeSingle();
   if (!brand || brand.archived_at) return { ok: false as const, response: json({ error: "Brand not found" }, 404) };
-  return { ok: true as const, supabase, user };
+  // Subscription and daily quota belong to the brand's owner, who may not be
+  // the signed-in member.
+  return { ok: true as const, supabase, user, accountId: brand.user_id as string };
 }
 
 export async function POST(req: Request, ctx: Ctx): Promise<Response> {
@@ -54,7 +56,7 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
 
   const owned = await ownedBrand(brandId);
   if (!owned.ok) return owned.response;
-  if (!(await hasActiveSubscription(owned.supabase))) {
+  if (!(await hasActiveSubscription(owned.supabase, owned.accountId))) {
     return json({ error: "Question research is part of the tracking plan.", code: "no_subscription" }, 402);
   }
   if (!dataforseoConfigured() || !process.env.OPENAI_API_KEY) {
@@ -77,7 +79,7 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
   try {
     const outcome = await researchQuestions({
       service: serviceClient(),
-      userId: owned.user.id,
+      userId: owned.accountId,
       brandId,
       topic: parsed.data.topic,
       market,
