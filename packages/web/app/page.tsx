@@ -1,11 +1,27 @@
+import { BrandLogo } from "@/app/_components/brand-logo";
 import Link from "next/link";
 import { ContactLink } from "./_components/contact-link";
 import { getAllPosts } from "../lib/blog";
 
+const HOME_TITLE = "How AI Recommends Your Brand vs. Competitors | OpenLLMRank";
+const HOME_DESCRIPTION =
+  "Open-source AI visibility benchmark. Measure how often AI search engines mention and cite your brand vs. competitors. Free CLI, or hosted reports from $49/mo.";
+
 export const metadata = {
-  title: { absolute: "AI Search Visibility Tracking & Reports | openllmrank" },
-  description: "Measure brand mentions and citations across five grounded AI providers. Compare competitors and inspect the evidence. Track weekly for $49/month or get a $79 report.",
+  title: { absolute: HOME_TITLE },
+  description: HOME_DESCRIPTION,
   alternates: { canonical: "/" },
+  // Page-level openGraph/twitter replace the layout's objects (no deep merge),
+  // so the shared fields are restated here.
+  openGraph: {
+    type: "website",
+    url: "https://openllmrank.io",
+    siteName: "openllmrank",
+    locale: "en_US",
+    title: HOME_TITLE,
+    description: HOME_DESCRIPTION,
+  },
+  twitter: { card: "summary_large_image", title: HOME_TITLE, description: HOME_DESCRIPTION },
 };
 
 // Marketing landing page. Editorial long-scroll, mirrors the approved
@@ -45,6 +61,48 @@ export default function HomePage() {
         url: SITE_URL,
         publisher: { "@id": `${SITE_URL}/#organization` },
       },
+      {
+        // Prices stated as data so engines that read JSON-LD see the same
+        // numbers as the pricing copy below. Keep in sync with the FAQ.
+        "@type": "SoftwareApplication",
+        "@id": `${SITE_URL}/#software`,
+        name: "openllmrank",
+        url: SITE_URL,
+        applicationCategory: "BusinessApplication",
+        operatingSystem: "Web",
+        description:
+          "Measures how often ChatGPT, Claude, Gemini, Perplexity, and Grok mention and cite your brand versus competitors, using grounded provider APIs.",
+        publisher: { "@id": `${SITE_URL}/#organization` },
+        offers: [
+          {
+            "@type": "Offer",
+            name: "Weekly tracking",
+            price: "49.00",
+            priceCurrency: "USD",
+            priceSpecification: {
+              "@type": "UnitPriceSpecification",
+              price: "49.00",
+              priceCurrency: "USD",
+              unitCode: "MON",
+            },
+            url: `${SITE_URL}/wizard/brand`,
+          },
+          {
+            "@type": "Offer",
+            name: "One-time report",
+            price: "79.00",
+            priceCurrency: "USD",
+            url: `${SITE_URL}/wizard/brand`,
+          },
+          {
+            "@type": "Offer",
+            name: "Free AI visibility snapshot",
+            price: "0",
+            priceCurrency: "USD",
+            url: `${SITE_URL}/snapshot`,
+          },
+        ],
+      },
     ],
   };
 
@@ -55,13 +113,16 @@ export default function HomePage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(siteJsonLd) }}
       />
       <nav className="site-nav">
-        <div className="wordmark">openllmrank</div>
+        <div className="wordmark"><BrandLogo /></div>
         <ul className="site-nav-links">
           <li>
             <a href="#how-it-works">How it works</a>
           </li>
           <li>
             <a href="#sample">Sample report</a>
+          </li>
+          <li>
+            <Link href="/snapshot">Free snapshot</Link>
           </li>
           <li>
             <Link href="/check">Free crawl check</Link>
@@ -97,14 +158,14 @@ export default function HomePage() {
               and sources from five AI providers.
             </p>
             <p className="hero-actions">
-              <Link href="/wizard/brand" className="btn-primary">
+              <Link href="/snapshot" className="btn-primary">
+                Get a free AI snapshot
+              </Link>
+              <Link href="/wizard/brand" className="btn-text">
                 Start tracking &mdash; $49/month
               </Link>
-              <a href="#sample" className="btn-text">
-                See a sample report
-              </a>
             </p>
-            <p className="hero-plan-note">Track weekly for $49/month. Or get one report for $79.</p>
+            <p className="hero-plan-note">Free snapshot, no card. Track weekly for $49/month, or get one report for $79.</p>
           </div>
 
             <div className="report-providers" aria-label="Providers included in every report">
@@ -357,14 +418,19 @@ export default function HomePage() {
               Start tracking &mdash; $49/month
             </Link>
           </p>
+          <p className="muted">
+            Not sure yet? <Link href="/snapshot">Get a free snapshot first</Link>.
+          </p>
         </section>
 
         <footer className="wrap site-footer">
           <span className="muted">
             openllmrank &middot; Privacy-friendly, open-source analytics for AI search visibility &middot;{" "}
             <Link href="/login">Sign in</Link> &middot;{" "}
+            <Link href="/snapshot">Free AI snapshot</Link> &middot;{" "}
             <Link href="/check">Free crawl check</Link> &middot;{" "}
             <Link href="/blog">Blog</Link> &middot;{" "}
+            <Link href="/alternatives">Compare tools</Link> &middot;{" "}
             <Link href="/privacy">Privacy</Link> &middot;{" "}
             <Link href="/terms">Terms</Link> &middot;{" "}
             <ContactLink>Contact</ContactLink> &middot;{" "}

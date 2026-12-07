@@ -41,7 +41,7 @@ export async function POST(req: Request, ctx: Ctx) {
 
   const { data: brand } = await supabase
     .from("brands")
-    .select("id,config_jsonb")
+    .select("id,user_id,config_jsonb")
     .eq("id", brandId)
     .is("archived_at", null)
     .maybeSingle();
@@ -91,7 +91,7 @@ export async function POST(req: Request, ctx: Ctx) {
     .from("brands")
     .update({ config_jsonb: nextConfig })
     .eq("id", brandId)
-    .eq("user_id", user.id);
+    .eq("user_id", brand.user_id);
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });

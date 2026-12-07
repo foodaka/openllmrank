@@ -1,9 +1,10 @@
+import { sharedAccountOwner } from "./account";
 import { userClient } from "./supabase-server";
 
 // Dashboard reads. Every query here goes through userClient(), so RLS
-// (auth.uid() = user_id) is what enforces tenancy — not a WHERE clause we
-// might forget. That is why none of these functions take a userId argument:
-// there is deliberately no way to ask for someone else's rows.
+// (own rows, plus the account the login is a member of) is what enforces
+// tenancy — not a WHERE clause we might forget. An account id passed in here
+// only narrows what RLS already allows; it can never widen it.
 
 export type RunMetric = {
   run_id: string;
@@ -19,10 +20,12 @@ export type RunMetric = {
   top_gap_score: number | null;
 };
 
-export type JobOrigin = "one_shot" | "scheduled" | "manual";
+export type JobOrigin = "one_shot" | "scheduled" | "manual" | "snapshot";
 
 export type DashBrand = {
   id: string;
+  /** The account owner, who is not the signed-in user when access is shared. */
+  user_id: string;
   name: string;
   website: string | null;
   category: string | null;
@@ -65,7 +68,7 @@ export async function getBrands(): Promise<DashBrand[]> {
   const supabase = await userClient();
   const { data, error } = await supabase
     .from("brands")
-    .select("id,name,website,category,cadence,next_run_at,last_run_at,archived_at")
+    .select("id,user_id,name,website,category,cadence,next_run_at,last_run_at,archived_at")
     .is("archived_at", null)
     .order("created_at", { ascending: true });
   if (error) throw new Error(`brands: ${error.message}`);
@@ -76,7 +79,7 @@ export async function getBrand(brandId: string): Promise<DashBrand | null> {
   const supabase = await userClient();
   const { data } = await supabase
     .from("brands")
-    .select("id,name,website,category,cadence,next_run_at,last_run_at,archived_at")
+    .select("id,user_id,name,website,category,cadence,next_run_at,last_run_at,archived_at")
     .eq("id", brandId)
     .maybeSingle();
   return (data as DashBrand) ?? null;
@@ -137,12 +140,23 @@ export async function getLatestMetricsByBrand(): Promise<Map<string, RunMetric[]
   return byBrand;
 }
 
-export async function getSubscription(): Promise<Subscription | null> {
+/** Whether the signed-in user is a member of someone else's account. */
+export async function isSharedAccess(): Promise<boolean> {
+  return (await sharedAccountOwner(await userClient())) !== null;
+}
+
+/** The subscription behind one brand (pass its owner), or behind the account
+ * the signed-in user works in. */
+export async function getSubscription(accountId?: string): Promise<Subscription | null> {
   const supabase = await userClient();
-  const { data } = await supabase
+  const account = accountId ?? (await sharedAccountOwner(supabase));
+  let query = supabase
     .from("subscriptions")
     .select("status,current_period_end,cancel_at_period_end")
-    .in("status", ["incomplete", "active", "past_due", "canceled"])
+    .in("status", ["incomplete", "active", "past_due", "canceled"]);
+  // No account: not a member, so RLS leaves only the user's own rows.
+  if (account) query = query.eq("user_id", account);
+  const { data } = await query
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();

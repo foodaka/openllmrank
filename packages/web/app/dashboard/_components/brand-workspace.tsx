@@ -586,6 +586,10 @@ export function BrandWorkspace(props: {
             <Link href={`/dashboard/${props.brandId}/runs`}>
               All {props.runsCount} run{props.runsCount === 1 ? "" : "s"}
             </Link>
+            {"  ·  "}
+            <Link href={`/dashboard/${props.brandId}/questions`}>
+              Question research
+            </Link>
           </p>
           {props.footerControlsSlot}
         </section>

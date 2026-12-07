@@ -66,11 +66,10 @@ export async function updateBrandAction(
   _prev: BrandFormState,
   formData: FormData,
 ): Promise<BrandFormState> {
-  const { user, userId } = await session();
+  const { user } = await session();
   const result = await updateBrand({
     user,
     service: serviceClient(),
-    userId,
     brandId,
     input: readInput(formData),
   });
@@ -84,8 +83,8 @@ export async function updateBrandAction(
 export async function archiveBrandAction(formData: FormData): Promise<void> {
   const brandId = formData.get("brand_id");
   if (typeof brandId !== "string") redirect("/dashboard");
-  const { user, userId } = await session();
-  const result = await archiveBrand({ user, service: serviceClient(), userId, brandId });
+  const { user } = await session();
+  const result = await archiveBrand({ user, service: serviceClient(), brandId });
   if (!result.ok) redirect(`/dashboard/${brandId}/settings?error=${result.code}`);
   redirect("/dashboard?archived=1");
 }

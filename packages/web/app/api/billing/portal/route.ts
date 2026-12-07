@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
-import { createBillingPortalSession } from "@/lib/stripe";
-import { userClient } from "@/lib/supabase-server";
+// Relative imports: this route is imported by packages/web/test, which is
+// type-checked from the root tsconfig without the "@/" alias.
+import { sharedAccountOwner } from "../../../../lib/account";
+import { createBillingPortalSession } from "../../../../lib/stripe";
+import { userClient } from "../../../../lib/supabase-server";
 
 export const dynamic = "force-dynamic";
 
@@ -17,9 +20,16 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Sign in to manage billing" }, { status: 401 });
   }
 
+  if (await sharedAccountOwner(supabase)) {
+    return NextResponse.json({ error: "The account owner manages billing" }, { status: 403 });
+  }
+
+  // RLS lets a member read the owner's subscription, so the user id is
+  // explicit: a portal session can cancel it.
   const { data: subscription, error: subscriptionError } = await supabase
     .from("subscriptions")
     .select("stripe_customer_id")
+    .eq("user_id", user.id)
     .in("status", ["incomplete", "active", "past_due"])
     .order("created_at", { ascending: false })
     .limit(1)

@@ -28,6 +28,16 @@ Every design decision serves this. When you have to choose between two options, 
 
 ## Typography
 
+### Brand identity
+
+The approved citation mark pairs two sculptural quotation forms in moss green.
+Use `packages/web/public/brand/citation.svg` with the live Fraunces wordmark via
+`BrandLogo`; retain the surrounding home/dashboard link and its existing typography.
+The mark is decorative beside the readable brand name. Browser and home-screen
+icons reverse the mark in paper on a moss tile: `app/icon.svg`, `app/favicon.ico`
+(16, 32, and 48px), and `app/apple-icon.png` (180px). Keep these exports in sync
+when changing the mark. This identity was selected from direction 02 on 2026-09-28.
+
 | Role | Font | Notes |
 |------|------|-------|
 | Display / hero | **Fraunces**, Georgia, "Times New Roman", serif | Fraunces is a variable serif with an `opsz` axis (9..144) — gets dramatic at hero sizes. Loaded from Google Fonts. Falls back to Georgia if Google Fonts is unreachable. Weight 500. Line-height 0.98. Letter-spacing -1% to -2%. Serif is the differentiator. Do NOT swap to a sans-serif "for consistency." |
@@ -98,6 +108,7 @@ Deferred to v2. The warm-paper palette is the brand identity for v1; dark mode w
 - **Max content width:** 1120px for marketing, 720px for wizard / forms / focused content.
 - **Wizard pattern:** One big question per page. Kicker top-left (`STEP N OF 4`), then large serif heading, then the field(s), then footer with Back / Next. No mid-page chrome.
 - **Marketing pattern:** Editorial long-scroll. Hero → "How it works" as numbered paragraphs (not a feature grid) → inline sample report link → FAQ as serif Q&A → final CTA. No card mosaics.
+- **Dashboard pattern:** Editorial left sidebar (approved 2026-09-27): serif wordmark, a native brand switcher, then the brand's sections under kicker labels (Tracking, Research, Brand) and account links below a hairline. Current item = `--soft` highlight, never a colored left bar; no icons. Below 820px it collapses to a top block with the switcher and a horizontally scrolling row of links.
 - **Mobile breakpoint:** 820px. Single column below; headline → data → CTA stacking. 44px minimum touch targets.
 
 ### Radii

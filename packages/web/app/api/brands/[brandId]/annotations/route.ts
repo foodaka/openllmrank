@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { userClient } from "../../../../../lib/supabase-server";
+import { serviceClient, userClient } from "../../../../../lib/supabase-server";
 
 export const dynamic = "force-dynamic";
 
@@ -34,18 +34,19 @@ export async function POST(req: Request, ctx: Ctx) {
     );
   }
 
-  // Verify brand ownership via RLS first (404 rather than 403 on cross-tenant).
+  // RLS verifies the caller owns this brand OR is a shared member of its account.
   const { data: brand } = await supabase
     .from("brands")
-    .select("id")
+    .select("id,user_id")
     .eq("id", brandId)
+    .is("archived_at", null)
     .maybeSingle();
   if (!brand) return NextResponse.json({ error: "Brand not found" }, { status: 404 });
 
-  const { data, error } = await supabase
+  const { data, error } = await serviceClient()
     .from("brand_annotations")
     .insert({
-      user_id: user.id,
+      user_id: brand.user_id,
       brand_id: brandId,
       label: parsed.data.label,
       note: parsed.data.note ?? null,
@@ -71,11 +72,19 @@ export async function DELETE(req: Request, ctx: Ctx) {
   const id = new URL(req.url).searchParams.get("id");
   if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
 
-  const { error } = await supabase
+  const { data: brand } = await supabase
+    .from("brands")
+    .select("id,user_id")
+    .eq("id", brandId)
+    .maybeSingle();
+  if (!brand) return NextResponse.json({ error: "Brand not found" }, { status: 404 });
+
+  const { error } = await serviceClient()
     .from("brand_annotations")
     .delete()
     .eq("id", id)
-    .eq("brand_id", brandId);
+    .eq("brand_id", brandId)
+    .eq("user_id", brand.user_id);
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });

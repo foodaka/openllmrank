@@ -68,7 +68,7 @@ export default async function BrandDashboard({
   const [metrics, history, subscription] = await Promise.all([
     getMetrics(brandId),
     getRunHistory(brandId),
-    getSubscription(),
+    getSubscription(brand.user_id),
   ]);
   const latest = metrics.at(-1);
   const inFlight = history.some((job) => job.status === "paid" || job.status === "running");
@@ -93,7 +93,7 @@ export default async function BrandDashboard({
 
   const quota =
     subscription?.status === "active"
-      ? await getRerunQuota(await userClient(), subscription.current_period_end)
+      ? await getRerunQuota(await userClient(), brand.user_id, subscription.current_period_end)
       : null;
 
   const flashes = (

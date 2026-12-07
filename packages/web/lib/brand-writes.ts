@@ -10,16 +10,19 @@ import {
   effectiveCadence,
   positiveIntEnv,
 } from "@openllmrank/shared/cadence";
+import { sharedAccountOwner } from "./account";
 
 // Brand writes for the dashboard (E5). Two clients are involved on purpose:
 //
-//   user client (RLS)      proves the caller owns the brand / has a subscription
+//   user client (RLS)      proves the caller owns the brand, or is a member of
+//                          the account that does, and that it has a subscription
 //   service client         performs the write, because migration 0010 keeps
 //                          config_jsonb, cadence, and next_run_at out of the
 //                          authenticated role's reach
 //
 // Nothing here trusts a user id from the request; it always comes from the
-// session the caller already resolved.
+// session the caller already resolved. A member's writes land on the account
+// owner's rows: the brand's own user_id, or sharedAccountOwner() for a new brand.
 
 export type BrandFormInput = {
   name: string;
@@ -133,10 +136,14 @@ export type BrandWriteResult =
   | { ok: true; brandId: string }
   | { ok: false; status: number; code: string; message: string };
 
-async function hasActiveSubscription(user: SupabaseClient): Promise<boolean> {
+export async function hasActiveSubscription(
+  user: SupabaseClient,
+  accountId: string,
+): Promise<boolean> {
   const { data } = await user
     .from("subscriptions")
     .select("id")
+    .eq("user_id", accountId)
     .eq("status", "active")
     .limit(1)
     .maybeSingle();
@@ -170,7 +177,8 @@ export async function createBrand(args: {
   userId: string;
   input: BrandFormInput;
 }): Promise<BrandWriteResult | { ok: false; status: 400; code: "invalid"; errors: BrandFormErrors }> {
-  if (!(await hasActiveSubscription(args.user))) {
+  const accountId = (await sharedAccountOwner(args.user)) ?? args.userId;
+  if (!(await hasActiveSubscription(args.user, accountId))) {
     return { ok: false, status: 402, code: "no_subscription", message: "Adding a brand needs an active subscription." };
   }
   const parsed = parseBrandForm(args.input);
@@ -179,7 +187,7 @@ export async function createBrand(args: {
   const { data, error } = await args.service
     .from("brands")
     .insert({
-      user_id: args.userId,
+      user_id: accountId,
       name: parsed.config.brand.name,
       aliases: parsed.config.brand.aliases,
       website: parsed.website,
@@ -194,21 +202,20 @@ export async function createBrand(args: {
   if (error || !data) {
     return { ok: false, status: 500, code: "db", message: error?.message ?? "insert failed" };
   }
-  await recomputeAccountCadence(args.service, args.userId);
+  await recomputeAccountCadence(args.service, accountId);
   return { ok: true, brandId: data.id as string };
 }
 
 export async function updateBrand(args: {
   user: SupabaseClient;
   service: SupabaseClient;
-  userId: string;
   brandId: string;
   input: BrandFormInput;
 }): Promise<BrandWriteResult | { ok: false; status: 400; code: "invalid"; errors: BrandFormErrors }> {
-  // RLS: a brand the caller does not own reads as absent.
+  // RLS: a brand outside the caller's accounts reads as absent.
   const { data: owned } = await args.user
     .from("brands")
-    .select("id,archived_at")
+    .select("id,user_id,archived_at")
     .eq("id", args.brandId)
     .maybeSingle();
   if (!owned || owned.archived_at) {
@@ -227,7 +234,7 @@ export async function updateBrand(args: {
       config_jsonb: parsed.config,
     })
     .eq("id", args.brandId)
-    .eq("user_id", args.userId);
+    .eq("user_id", owned.user_id);
   if (error) return { ok: false, status: 500, code: "db", message: error.message };
   return { ok: true, brandId: args.brandId };
 }
@@ -235,12 +242,11 @@ export async function updateBrand(args: {
 export async function archiveBrand(args: {
   user: SupabaseClient;
   service: SupabaseClient;
-  userId: string;
   brandId: string;
 }): Promise<BrandWriteResult> {
   const { data: owned } = await args.user
     .from("brands")
-    .select("id")
+    .select("id,user_id")
     .eq("id", args.brandId)
     .maybeSingle();
   if (!owned) return { ok: false, status: 404, code: "not_found", message: "Brand not found." };
@@ -249,8 +255,77 @@ export async function archiveBrand(args: {
     .from("brands")
     .update({ archived_at: new Date().toISOString(), cadence: "paused", next_run_at: null })
     .eq("id", args.brandId)
-    .eq("user_id", args.userId);
+    .eq("user_id", owned.user_id);
   if (error) return { ok: false, status: 500, code: "db", message: error.message };
-  await recomputeAccountCadence(args.service, args.userId);
+  await recomputeAccountCadence(args.service, owned.user_id as string);
   return { ok: true, brandId: args.brandId };
+}
+
+export type TrackPromptResult =
+  | { ok: true; prompts: string[]; added: boolean }
+  | { ok: false; status: 400 | 404 | 409 | 500; code: "not_found" | "invalid" | "full" | "no_config" | "db"; message: string };
+
+/** Append one buyer question to a brand's tracked prompts (question
+ * research's "Track this"). Idempotent: an already-tracked question is a
+ * no-op success. Applies from the brand's next run, like any prompt edit. */
+export async function trackPrompt(args: {
+  user: SupabaseClient;
+  service: SupabaseClient;
+  brandId: string;
+  question: string;
+}): Promise<TrackPromptResult> {
+  const question = args.question.trim().replace(/\s+/g, " ");
+  if (question.length < 10 || question.length > 300) {
+    return { ok: false, status: 400, code: "invalid", message: "Questions must be 10-300 characters." };
+  }
+
+  // RLS: a brand outside the caller's accounts reads as absent.
+  const { data: owned } = await args.user
+    .from("brands")
+    .select("id,user_id,archived_at")
+    .eq("id", args.brandId)
+    .maybeSingle();
+  if (!owned || owned.archived_at) {
+    return { ok: false, status: 404, code: "not_found", message: "Brand not found." };
+  }
+
+  const { data: row } = await args.service
+    .from("brands")
+    .select("config_jsonb")
+    .eq("id", args.brandId)
+    .eq("user_id", owned.user_id)
+    .maybeSingle();
+  const parsed = HostedConfigSchema.safeParse(row?.config_jsonb);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      status: 409,
+      code: "no_config",
+      message: "Open Brand settings and save this brand once before adding questions.",
+    };
+  }
+  const config = parsed.data;
+  if (config.prompts.some((p) => p.trim().toLowerCase() === question.toLowerCase())) {
+    return { ok: true, prompts: config.prompts, added: false };
+  }
+  if (config.prompts.length >= HOSTED_CAPS.max_prompts) {
+    return {
+      ok: false,
+      status: 409,
+      code: "full",
+      message: `This brand already tracks ${HOSTED_CAPS.max_prompts} questions. Remove one in Brand settings first.`,
+    };
+  }
+
+  const next = HostedConfigSchema.safeParse({ ...config, prompts: [...config.prompts, question] });
+  if (!next.success) {
+    return { ok: false, status: 400, code: "invalid", message: next.error.issues[0]?.message ?? "Invalid question." };
+  }
+  const { error } = await args.service
+    .from("brands")
+    .update({ config_jsonb: next.data })
+    .eq("id", args.brandId)
+    .eq("user_id", owned.user_id);
+  if (error) return { ok: false, status: 500, code: "db", message: error.message };
+  return { ok: true, prompts: next.data.prompts, added: true };
 }

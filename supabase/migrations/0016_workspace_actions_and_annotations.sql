@@ -1,9 +1,12 @@
 -- Brand workspace persistence: action checklist states & trend-chart annotations.
 --
--- Both tables are strictly tenant-owned (user_id + brand_id) with full RLS
--- enforcement (auth.uid() = user_id) so signed-in dashboard users can log
--- shipped changes directly onto their visibility trend chart and track action
--- plan progress without ever crossing tenant boundaries.
+-- Aligns with migration 0015 (account_members):
+--   - Every row stores the account owner's user_id (brand.user_id).
+--   - SELECT policies allow the owner plus any shared account member via
+--     private.readable_account_ids().
+--   - Direct PostgREST writes are revoked from anon/authenticated; the web
+--     tier authorizes brand access via userClient() (RLS) and writes on the
+--     owner's behalf via service_role.
 
 -- ---------------------------------------------------------------------------
 -- brand_annotations: user-logged changes shown on the visibility trend chart
@@ -28,24 +31,11 @@ alter table public.brand_annotations enable row level security;
 
 create policy brand_annotations_select_own
   on public.brand_annotations for select
-  using (auth.uid() = user_id);
+  using (user_id = any (array(select private.readable_account_ids())));
 
-create policy brand_annotations_insert_own
-  on public.brand_annotations for insert
-  with check (
-    auth.uid() = user_id
-    and exists (
-      select 1 from public.brands b
-      where b.id = brand_id and b.user_id = auth.uid()
-    )
-  );
-
-create policy brand_annotations_delete_own
-  on public.brand_annotations for delete
-  using (auth.uid() = user_id);
-
-grant select, insert, delete on public.brand_annotations to authenticated;
-grant all on public.brand_annotations to service_role;
+revoke all on table public.brand_annotations from anon, authenticated;
+grant select on table public.brand_annotations to authenticated;
+grant all on table public.brand_annotations to service_role;
 
 -- ---------------------------------------------------------------------------
 -- brand_action_states: tracks whether a brand's recommended actions are open,
@@ -73,30 +63,12 @@ alter table public.brand_action_states enable row level security;
 
 create policy brand_action_states_select_own
   on public.brand_action_states for select
-  using (auth.uid() = user_id);
-
-create policy brand_action_states_insert_own
-  on public.brand_action_states for insert
-  with check (
-    auth.uid() = user_id
-    and exists (
-      select 1 from public.brands b
-      where b.id = brand_id and b.user_id = auth.uid()
-    )
-  );
-
-create policy brand_action_states_update_own
-  on public.brand_action_states for update
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
-
-create policy brand_action_states_delete_own
-  on public.brand_action_states for delete
-  using (auth.uid() = user_id);
+  using (user_id = any (array(select private.readable_account_ids())));
 
 create trigger brand_action_states_touch_updated_at
   before update on public.brand_action_states
   for each row execute function public.touch_updated_at();
 
-grant select, insert, update, delete on public.brand_action_states to authenticated;
-grant all on public.brand_action_states to service_role;
+revoke all on table public.brand_action_states from anon, authenticated;
+grant select on table public.brand_action_states to authenticated;
+grant all on table public.brand_action_states to service_role;

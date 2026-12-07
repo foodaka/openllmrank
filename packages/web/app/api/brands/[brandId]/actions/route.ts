@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { userClient } from "../../../../../lib/supabase-server";
+import { serviceClient, userClient } from "../../../../../lib/supabase-server";
 
 export const dynamic = "force-dynamic";
 
@@ -34,19 +34,22 @@ export async function POST(req: Request, ctx: Ctx) {
     );
   }
 
+  // RLS verifies the caller owns this brand OR is a shared member of its account.
   const { data: brand } = await supabase
     .from("brands")
-    .select("id")
+    .select("id,user_id")
     .eq("id", brandId)
+    .is("archived_at", null)
     .maybeSingle();
   if (!brand) return NextResponse.json({ error: "Brand not found" }, { status: 404 });
 
+  const service = serviceClient();
   const now = new Date().toISOString();
-  const { data: stateRow, error } = await supabase
+  const { data: stateRow, error } = await service
     .from("brand_action_states")
     .upsert(
       {
-        user_id: user.id,
+        user_id: brand.user_id,
         brand_id: brandId,
         action_key: parsed.data.action_key,
         status: parsed.data.status,
@@ -64,10 +67,10 @@ export async function POST(req: Request, ctx: Ctx) {
   type AnnotationRow = { id: string; label: string; note: string | null; annotated_at: string };
   let annotation: AnnotationRow | null = null;
   if (parsed.data.status === "shipped" && parsed.data.log_annotation_label) {
-    const { data: ann } = await supabase
+    const { data: ann } = await service
       .from("brand_annotations")
       .insert({
-        user_id: user.id,
+        user_id: brand.user_id,
         brand_id: brandId,
         label: parsed.data.log_annotation_label,
         annotated_at: now,
