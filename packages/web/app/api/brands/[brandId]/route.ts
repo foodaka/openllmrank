@@ -23,7 +23,6 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const result = await updateBrand({
     user: supabase,
     service: serviceClient(),
-    userId: user.id,
     brandId,
     input: await readBrandInput(req),
   });
@@ -46,7 +45,6 @@ export async function DELETE(_req: Request, ctx: Ctx) {
   const result = await archiveBrand({
     user: supabase,
     service: serviceClient(),
-    userId: user.id,
     brandId,
   });
   if (!result.ok) {

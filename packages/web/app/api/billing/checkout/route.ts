@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
-import { createSubscriptionSession } from "@/lib/stripe";
-import { userClient } from "@/lib/supabase-server";
+// Relative imports: this route is imported by packages/web/test, which is
+// type-checked from the root tsconfig without the "@/" alias.
+import { sharedAccountOwner } from "../../../../lib/account";
+import { createSubscriptionSession } from "../../../../lib/stripe";
+import { userClient } from "../../../../lib/supabase-server";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +18,9 @@ export async function POST(req: Request) {
 
   if (userError || !user) {
     return NextResponse.json({ error: "Sign in to subscribe" }, { status: 401 });
+  }
+  if (await sharedAccountOwner(supabase)) {
+    return NextResponse.json({ error: "The account owner manages billing" }, { status: 403 });
   }
   if (!user.email) {
     return NextResponse.json(

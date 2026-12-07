@@ -9,12 +9,15 @@ export const dynamic = "force-dynamic";
 
 // Manual re-run (D9). The customer clicks "Re-run now" on a brand page.
 //
-//   session ──> brand is theirs (RLS) ──> subscription active ──> no run in
+//   session ──> brand is readable (RLS) ──> subscription active ──> no run in
 //   flight ──> quota left ──> insert job (service role, origin='manual')
 //
 // Every check happens against rows the RLS-scoped client can see; only the
 // final insert uses the service role, because jobs has no client insert
 // policy and amount_cents=0 rows must never be creatable from the browser.
+// The run belongs to the brand's owner even when a member asked for it, so the
+// subscription, quota and job are all the owner's; the email goes to whoever
+// clicked.
 
 type Outcome =
   | { ok: true; jobId: string }
@@ -85,7 +88,7 @@ async function requestRerun(brandId: string | null): Promise<Outcome> {
   // RLS: another tenant's brand id returns no row. 404, not 403.
   const { data: brand, error: brandError } = await supabase
     .from("brands")
-    .select("id,name,config_jsonb,archived_at")
+    .select("id,user_id,name,config_jsonb,archived_at")
     .eq("id", brandId)
     .maybeSingle();
   if (brandError) {
@@ -95,9 +98,12 @@ async function requestRerun(brandId: string | null): Promise<Outcome> {
     return { ok: false, status: 404, code: "not_found", message: "Brand not found" };
   }
 
+  const accountId = brand.user_id as string;
+
   const { data: subscription, error: subscriptionError } = await supabase
     .from("subscriptions")
     .select("id,status,current_period_end")
+    .eq("user_id", accountId)
     .eq("status", "active")
     .order("created_at", { ascending: false })
     .limit(1)
@@ -136,7 +142,7 @@ async function requestRerun(brandId: string | null): Promise<Outcome> {
     return { ok: false, status: 409, code: "in_flight", message: "A run is already in progress" };
   }
 
-  const quota = await getRerunQuota(supabase, subscription.current_period_end);
+  const quota = await getRerunQuota(supabase, accountId, subscription.current_period_end);
   if (quota.remaining <= 0) {
     return {
       ok: false,
@@ -149,7 +155,7 @@ async function requestRerun(brandId: string | null): Promise<Outcome> {
   const { data: job, error: jobError } = await serviceClient()
     .from("jobs")
     .insert({
-      user_id: user.id,
+      user_id: accountId,
       brand_id: brandId,
       status: "paid",
       origin: "manual",

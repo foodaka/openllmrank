@@ -46,11 +46,12 @@ export function billingPeriod(
 }
 
 /**
- * Quota for the signed-in user. `supabase` must be the RLS-scoped user
- * client, so the count is naturally the caller's own manual jobs.
+ * Quota for one account, shared by its owner and members. `supabase` must be
+ * the RLS-scoped user client, so an account the caller cannot read counts zero.
  */
 export async function getRerunQuota(
   supabase: SupabaseClient,
+  accountId: string,
   currentPeriodEnd: string | null | undefined,
   now: Date = new Date(),
 ): Promise<RerunQuota> {
@@ -59,6 +60,7 @@ export async function getRerunQuota(
   const { count, error } = await supabase
     .from("jobs")
     .select("id", { count: "exact", head: true })
+    .eq("user_id", accountId)
     .eq("origin", "manual")
     .gte("created_at", periodStart.toISOString());
   if (error) throw new Error(`manual re-run count: ${error.message}`);

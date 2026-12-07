@@ -2,6 +2,7 @@ import {
   reportLinkSecret,
   verifyReportToken,
 } from "@openllmrank/shared/report-token";
+import { sharedAccountOwner } from "./account";
 import { userClient } from "./supabase-server";
 
 // Access control for one report (E2, D6/D10). Shared by the report page and
@@ -9,7 +10,8 @@ import { userClient } from "./supabase-server";
 // A report resolves through four paths, in order:
 //
 //   1. ?t=<token> valid and unexpired            -> allowed, no session needed
-//   2. session present and job.user_id = user.id -> allowed
+//   2. session of the job's owner, or of a member
+//      of the owner's account                    -> allowed
 //   3. bare UUID and report_link_expires_at > now -> allowed (legacy grace)
 //   4. otherwise                                  -> refused
 //
@@ -41,8 +43,12 @@ export async function authorizeReportAccess(args: {
       data: { user },
     } = await supabase.auth.getUser();
     if (user && user.id === args.jobUserId) return { ok: true, via: "session" };
+    if (user && (await sharedAccountOwner(supabase)) === args.jobUserId) {
+      return { ok: true, via: "session" };
+    }
   } catch {
-    // No cookie store (e.g. called outside a request scope): fall through.
+    // No cookie store (e.g. called outside a request scope), or the membership
+    // lookup failed: fall through as if signed out.
   }
 
   if (args.expiresAt && new Date(args.expiresAt).getTime() > Date.now()) {
