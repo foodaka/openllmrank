@@ -9,7 +9,7 @@
 
 import type { SQL } from "bun";
 import { db } from "./db";
-import { sendReport } from "./emailer";
+import { sendReport, type ReportEmailDigest } from "./emailer";
 import { alert } from "./alerts";
 import { env } from "./env";
 import { signedReportUrl } from "@openllmrank/shared/report-token";
@@ -21,6 +21,12 @@ import type {
   RunRow,
 } from "openllmrank/src/core/db";
 import { computeRates, computeGap } from "openllmrank/src/core/gap";
+import {
+  buildActionPlan,
+  buildQuestionSummaries,
+  computeHeadlineMetrics,
+  extractSourceAnatomy,
+} from "openllmrank/src/core/insights";
 import { PRODUCT_VERSION } from "openllmrank/src/version";
 
 const EMAIL_POLL_INTERVAL_MS = 60_000;
@@ -67,7 +73,7 @@ async function fetchPendingEmails(sql: SQL): Promise<PendingEmailRow[]> {
 async function renderReportFromPg(
   sql: SQL,
   row: PendingEmailRow,
-): Promise<string> {
+): Promise<{ html: string; digest: ReportEmailDigest }> {
   const cfg = row.config_jsonb;
   const brand_name = cfg.brand.name;
   const competitor_names = cfg.competitors.map((c) => c.name);
@@ -168,7 +174,7 @@ async function renderReportFromPg(
   ]);
   const gaps = computeGap(rates, brand_name, competitor_names);
 
-  return renderHtmlReport({
+  const html = renderHtmlReport({
     brand_name,
     competitor_names,
     rates,
@@ -188,6 +194,76 @@ async function renderReportFromPg(
     expected_calls: (row.succeeded_count ?? calls.length) + (row.failed_count ?? 0),
     failed_calls: row.failed_count ?? 0,
   });
+
+  const headline = computeHeadlineMetrics({
+    calls,
+    citations: citationRows,
+    prompts: promptRows,
+    brandName: brand_name,
+    competitorNames: competitor_names,
+  });
+  const anatomy = extractSourceAnatomy({
+    calls,
+    citations: citationRows,
+    prompts: promptRows,
+    brandName: brand_name,
+    brandWebsite: cfg.brand.website,
+    competitorNames: competitor_names,
+  });
+  const questions = buildQuestionSummaries({
+    calls,
+    citations: citationRows,
+    prompts: promptRows,
+    rates,
+    brandName: brand_name,
+    brandWebsite: cfg.brand.website,
+    competitorNames: competitor_names,
+  });
+  const actions = buildActionPlan({
+    questions,
+    sourceAnatomy: anatomy,
+    brandName: brand_name,
+    brandWebsite: cfg.brand.website,
+    maxActions: 1,
+  });
+
+  // Look up the previous run's own_citation_rate so the digest can show movement.
+  let deltaPts: number | null = null;
+  try {
+    const prevRows = (await sql`
+      select own_citation_rate
+      from public.run_metrics
+      where brand_id = ${row.brand_id}
+        and job_id <> ${row.id}
+      order by computed_at desc
+      limit 1
+    `) as unknown as Array<{ own_citation_rate: string | number }>;
+    if (prevRows[0]) {
+      const prevRate = Number(prevRows[0].own_citation_rate);
+      deltaPts = Math.round((headline.answerCitationRate - prevRate) * 100);
+    }
+  } catch {
+    // Non-fatal: send digest without delta
+  }
+
+  const missingSource = anatomy.topSources.find((s) => s.status === "missing");
+  const baseUrl = env.reportBaseUrl.replace(/\/+$/, "");
+
+  const digest: ReportEmailDigest = {
+    citation_rate: headline.answerCitationRate,
+    linked_rate: headline.linkedCitationRate,
+    samples_total: headline.samplesTotal,
+    delta_pts: deltaPts,
+    third_party_share: anatomy.totalUrls > 0 ? anatomy.thirdPartyShare : null,
+    top_action_title: actions[0]?.title ?? null,
+    top_action_summary: actions[0]?.summary ?? null,
+    top_missing_source: missingSource
+      ? `${missingSource.domain}${missingSource.displayPath} (${missingSource.answersCiting}/${missingSource.totalAnswers} answers)`
+      : null,
+    dashboard_url: `${baseUrl}/dashboard/${row.brand_id}`,
+  };
+
+  return { html, digest };
 }
 
 function reportUrlForJob(jobId: string): string {
@@ -206,8 +282,10 @@ async function processOneEmail(
     where id = ${row.id}
   `;
 
+  let digest: ReportEmailDigest | undefined;
   try {
-    await renderReportFromPg(sql, row);
+    const rendered = await renderReportFromPg(sql, row);
+    digest = rendered.digest;
   } catch (e) {
     const msg = (e as Error).message;
     await sql`
@@ -230,6 +308,7 @@ async function processOneEmail(
     to: row.email_to,
     brand_name: row.brand_name,
     reportUrl: reportUrlForJob(row.id),
+    digest,
   });
 
   if (result.ok) {

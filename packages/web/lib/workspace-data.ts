@@ -1,0 +1,389 @@
+import { HostedConfigSchema } from "@openllmrank/shared/config";
+import {
+  buildFixPrompt,
+  CrawlResultSchema,
+  domainInputToOrigin,
+  FindingSchema,
+  Phase1Schema,
+  type Finding,
+  type Phase1,
+} from "@openllmrank/crawl";
+import type { CallRow, CitationRow, PromptRow } from "openllmrank/src/core/db";
+import { computeRates, type CitationRate } from "openllmrank/src/core/gap";
+import {
+  buildActionPlan,
+  buildQuestionSummaries,
+  computeHeadlineMetrics,
+  discoverUntrackedBrands,
+  extractSourceAnatomy,
+  type ActionItem,
+  type CrawlFindingBrief,
+  type HeadlineMetrics,
+  type QuestionSummary,
+  type SourceAnatomy,
+  type UntrackedBrand,
+} from "openllmrank/src/core/insights";
+import type { DashBrand, RunMetric } from "./dashboard-data";
+import { serviceClient, userClient } from "./supabase-server";
+
+export type BrandAnnotation = {
+  id: string;
+  label: string;
+  note: string | null;
+  annotated_at: string;
+};
+
+export type ActionStateMap = Record<
+  string,
+  { status: "open" | "shipped" | "dismissed"; shipped_at: string | null }
+>;
+
+export type BrandCrawlHealth = {
+  domain: string;
+  state: "queued" | "running" | "complete" | "partial" | "failed";
+  createdAt: string;
+  finishedAt: string | null;
+  pagesCrawled: number;
+  pagesDiscovered: number;
+  failureReason: string | null;
+  phase1: Phase1 | null;
+  findings: Finding[];
+  headlineCount: number;
+  fixPrompt: string | null;
+};
+
+export type BrandWorkspaceData = {
+  headline: HeadlineMetrics;
+  sourceAnatomy: SourceAnatomy;
+  questions: QuestionSummary[];
+  untrackedBrands: UntrackedBrand[];
+  actions: ActionItem[];
+  annotations: BrandAnnotation[];
+  actionStates: ActionStateMap;
+  crawlHealth: BrandCrawlHealth | null;
+  trackedCompetitors: string[];
+};
+
+type PgCall = {
+  id: string;
+  prompt_id: string;
+  sample_index: number;
+  ts: string;
+  response_text: string;
+  search_results_json: unknown;
+  latency_ms: number;
+  tokens_in: number;
+  tokens_out: number;
+  cost_usd: string | number;
+  error_code: string | null;
+  error_message: string | null;
+};
+
+type PgCitation = {
+  call_id: string;
+  brand: string;
+  matched_text: string;
+  kind: string;
+};
+
+async function loadRunBundle(
+  runId: string,
+): Promise<{ calls: CallRow[]; citations: CitationRow[]; prompts: PromptRow[] }> {
+  const supabase = await userClient();
+
+  const { data: pgCalls, error: callsErr } = await supabase
+    .from("calls")
+    .select(
+      "id,prompt_id,sample_index,ts,response_text,search_results_json,latency_ms,tokens_in,tokens_out,cost_usd,error_code,error_message",
+    )
+    .eq("run_id", runId);
+  if (callsErr) throw new Error(`calls: ${callsErr.message}`);
+
+  const rawCalls = (pgCalls ?? []) as PgCall[];
+  const calls: CallRow[] = rawCalls.map((c) => ({
+    run_id: runId,
+    prompt_id: c.prompt_id,
+    sample_index: c.sample_index,
+    ts: c.ts,
+    response_text: c.response_text,
+    search_results_json:
+      typeof c.search_results_json === "string"
+        ? c.search_results_json
+        : JSON.stringify(c.search_results_json ?? []),
+    latency_ms: Number(c.latency_ms),
+    tokens_in: Number(c.tokens_in),
+    tokens_out: Number(c.tokens_out),
+    cost_usd: Number(c.cost_usd),
+    error_code: c.error_code,
+    error_message: c.error_message,
+  }));
+
+  const callLookup = new Map(
+    rawCalls.map((c) => [c.id, { prompt_id: c.prompt_id, sample_index: c.sample_index }]),
+  );
+
+  const promptIds = [...new Set(calls.map((c) => c.prompt_id))];
+  const [promptsRes, citationsRes] = await Promise.all([
+    promptIds.length > 0
+      ? supabase
+          .from("prompts")
+          .select("prompt_id,prompt_text,model,provider,config_blob,created_at")
+          .in("prompt_id", promptIds)
+      : Promise.resolve({ data: [], error: null }),
+    supabase
+      .from("citations")
+      .select("call_id,brand,matched_text,kind")
+      .eq("run_id", runId),
+  ]);
+
+  if (promptsRes.error) throw new Error(`prompts: ${promptsRes.error.message}`);
+  if (citationsRes.error) throw new Error(`citations: ${citationsRes.error.message}`);
+
+  const citations: CitationRow[] = ((citationsRes.data ?? []) as PgCitation[])
+    .map((cit): CitationRow | null => {
+      const ref = callLookup.get(cit.call_id);
+      if (!ref) return null;
+      return {
+        run_id: runId,
+        prompt_id: ref.prompt_id,
+        sample_index: ref.sample_index,
+        brand: cit.brand,
+        matched_text: cit.matched_text,
+        kind: cit.kind,
+      };
+    })
+    .filter((c): c is CitationRow => c !== null);
+
+  return {
+    calls,
+    citations,
+    prompts: (promptsRes.data ?? []) as PromptRow[],
+  };
+}
+
+async function loadLatestCrawlHealth(
+  website: string | null,
+): Promise<BrandCrawlHealth | null> {
+  if (!website) return null;
+  const origin = domainInputToOrigin(website);
+  if (!origin) return null;
+  const domain = new URL(origin).hostname;
+
+  try {
+    const { data, error } = await serviceClient()
+      .from("crawl_checks")
+      .select(
+        "domain,state,phase1_jsonb,findings_jsonb,pages_crawled,pages_discovered,failure_reason,created_at,finished_at",
+      )
+      .eq("domain", domain)
+      .eq("delisted", false)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error || !data) return null;
+
+    const phase1Parsed = Phase1Schema.safeParse(data.phase1_jsonb);
+    const phase1 = phase1Parsed.success ? phase1Parsed.data : null;
+
+    const rawFindings = Array.isArray(data.findings_jsonb) ? data.findings_jsonb : [];
+    const findings: Finding[] = [];
+    for (const item of rawFindings) {
+      const parsed = FindingSchema.safeParse(item);
+      if (parsed.success) findings.push(parsed.data);
+    }
+
+    let fixPrompt: string | null = null;
+    if (
+      phase1 &&
+      (data.state === "complete" || data.state === "partial" || data.state === "failed")
+    ) {
+      const asResult = CrawlResultSchema.safeParse({
+        schema_version: 1,
+        domain: data.domain,
+        state: data.state,
+        failure_reason: data.failure_reason ?? null,
+        pages_crawled: data.pages_crawled ?? 0,
+        pages_discovered: data.pages_discovered ?? 0,
+        phase1,
+        findings,
+      });
+      if (asResult.success) fixPrompt = buildFixPrompt(asResult.data);
+    }
+
+    return {
+      domain: data.domain as string,
+      state: data.state as BrandCrawlHealth["state"],
+      createdAt: data.created_at as string,
+      finishedAt: (data.finished_at as string | null) ?? null,
+      pagesCrawled: Number(data.pages_crawled ?? 0),
+      pagesDiscovered: Number(data.pages_discovered ?? 0),
+      failureReason: (data.failure_reason as string | null) ?? null,
+      phase1,
+      findings,
+      headlineCount: findings.filter((f) => f.tier === "headline").length,
+      fixPrompt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function loadWorkspacePersistence(brandId: string): Promise<{
+  annotations: BrandAnnotation[];
+  actionStates: ActionStateMap;
+  brandConfig: ReturnType<typeof HostedConfigSchema.safeParse> | null;
+}> {
+  const supabase = await userClient();
+
+  const [annRes, actRes, brandRes] = await Promise.all([
+    supabase
+      .from("brand_annotations")
+      .select("id,label,note,annotated_at")
+      .eq("brand_id", brandId)
+      .order("annotated_at", { ascending: true }),
+    supabase
+      .from("brand_action_states")
+      .select("action_key,status,shipped_at")
+      .eq("brand_id", brandId),
+    supabase
+      .from("brands")
+      .select("config_jsonb")
+      .eq("id", brandId)
+      .maybeSingle(),
+  ]);
+
+  // Gracefully degrade if migration 0012 has not been applied yet.
+  const annotations: BrandAnnotation[] = annRes.error
+    ? []
+    : ((annRes.data ?? []) as BrandAnnotation[]);
+
+  const actionStates: ActionStateMap = {};
+  if (!actRes.error && actRes.data) {
+    for (const row of actRes.data as Array<{
+      action_key: string;
+      status: "open" | "shipped" | "dismissed";
+      shipped_at: string | null;
+    }>) {
+      actionStates[row.action_key] = {
+        status: row.status,
+        shipped_at: row.shipped_at,
+      };
+    }
+  }
+
+  const brandConfig = brandRes.data?.config_jsonb
+    ? HostedConfigSchema.safeParse(brandRes.data.config_jsonb)
+    : null;
+
+  return { annotations, actionStates, brandConfig };
+}
+
+export async function getBrandWorkspaceData(args: {
+  brand: DashBrand;
+  metrics: RunMetric[];
+}): Promise<BrandWorkspaceData | null> {
+  const latest = args.metrics.at(-1);
+  if (!latest) return null;
+  const previous = args.metrics.at(-2);
+
+  const [latestBundle, prevBundle, persistence, crawlHealth] = await Promise.all([
+    loadRunBundle(latest.run_id),
+    previous ? loadRunBundle(previous.run_id) : Promise.resolve(null),
+    loadWorkspacePersistence(args.brand.id),
+    loadLatestCrawlHealth(args.brand.website),
+  ]);
+
+  const cfg = persistence.brandConfig?.success ? persistence.brandConfig.data : null;
+  const competitorNames =
+    cfg?.competitors.map((c) => c.name) ??
+    latest.per_competitor_jsonb.map((c) => c.name);
+  const allBrandNames = [args.brand.name, ...competitorNames];
+
+  const rates = computeRates(
+    latestBundle.calls,
+    latestBundle.citations,
+    latestBundle.prompts,
+    allBrandNames,
+  );
+
+  let previousRates: CitationRate[] | undefined;
+  if (prevBundle) {
+    previousRates = computeRates(
+      prevBundle.calls,
+      prevBundle.citations,
+      prevBundle.prompts,
+      allBrandNames,
+    );
+  }
+
+  const headline = computeHeadlineMetrics({
+    calls: latestBundle.calls,
+    citations: latestBundle.citations,
+    prompts: latestBundle.prompts,
+    brandName: args.brand.name,
+    competitorNames,
+  });
+
+  const sourceAnatomy = extractSourceAnatomy({
+    calls: latestBundle.calls,
+    citations: latestBundle.citations,
+    prompts: latestBundle.prompts,
+    brandName: args.brand.name,
+    brandWebsite: args.brand.website ?? cfg?.brand.website ?? null,
+    competitorNames,
+    competitorWebsites: cfg?.competitors
+      .map((c) => c.website)
+      .filter((w): w is string => Boolean(w)),
+  });
+
+  const questions = buildQuestionSummaries({
+    calls: latestBundle.calls,
+    citations: latestBundle.citations,
+    prompts: latestBundle.prompts,
+    rates,
+    brandName: args.brand.name,
+    brandWebsite: args.brand.website ?? cfg?.brand.website ?? null,
+    competitorNames,
+    previousRates,
+  });
+
+  const untrackedBrands = discoverUntrackedBrands({
+    calls: latestBundle.calls,
+    prompts: latestBundle.prompts,
+    brandName: args.brand.name,
+    brandAliases: cfg?.brand.aliases ?? [],
+    competitors:
+      cfg?.competitors ??
+      competitorNames.map((name) => ({ name, aliases: [] })),
+  });
+
+  const crawlBriefs: CrawlFindingBrief[] = (crawlHealth?.findings ?? []).map((f) => ({
+    type: f.type,
+    severity: f.severity,
+    url: "url" in f ? f.url : undefined,
+    bot: "bot" in f ? f.bot : undefined,
+    category: "category" in f ? f.category : undefined,
+  }));
+
+  const actions = buildActionPlan({
+    questions,
+    sourceAnatomy,
+    brandName: args.brand.name,
+    brandWebsite: args.brand.website ?? cfg?.brand.website ?? null,
+    crawlFindings: crawlBriefs,
+    maxActions: 6,
+  });
+
+  return {
+    headline,
+    sourceAnatomy,
+    questions,
+    untrackedBrands,
+    actions,
+    annotations: persistence.annotations,
+    actionStates: persistence.actionStates,
+    crawlHealth,
+    trackedCompetitors: competitorNames,
+  };
+}

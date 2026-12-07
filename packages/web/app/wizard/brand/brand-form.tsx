@@ -104,6 +104,11 @@ export default function WizardBrandForm({ authenticated }: { authenticated: bool
       {authenticated && <WebsiteAssist website={website} hasQuestions={hasQuestions} onApply={(draft) => {
         const nextName = name.trim() || draft.name;
         const nextCategory = category.trim() || draft.category;
+        const existing = readWizardState();
+        const nextCompetitors =
+          existing.competitors.length > 0
+            ? existing.competitors
+            : (draft.competitors ?? []).map((compName) => ({ name: compName, aliases: [] }));
         writeWizardState({
           brand: {
             name: nextName,
@@ -111,6 +116,7 @@ export default function WizardBrandForm({ authenticated }: { authenticated: bool
             website: new URL(/^https?:\/\//i.test(website.trim()) ? website.trim() : `https://${website.trim()}`).href,
             aliases: aliasInput.split(",").map(alias => alias.trim()).filter(Boolean),
           },
+          competitors: nextCompetitors,
           prompts: draft.prompts,
         });
         setName(nextName);

@@ -98,12 +98,57 @@ function escapeHtml(value: string): string {
 
 // --- report template ---------------------------------------------------------
 
+export type ReportEmailDigest = {
+  citation_rate: number;
+  linked_rate: number;
+  samples_total: number;
+  delta_pts: number | null;
+  third_party_share: number | null;
+  top_action_title: string | null;
+  top_action_summary: string | null;
+  top_missing_source: string | null;
+  dashboard_url?: string;
+};
+
+function fmtPct(v: number): string {
+  return `${Math.round(v * 100)}%`;
+}
+
 export function renderReportReadyHtml(args: {
   brand_name: string;
   report_url: string;
+  digest?: ReportEmailDigest;
 }): string {
   const brand = escapeHtml(args.brand_name);
   const url = escapeHtml(args.report_url);
+  const d = args.digest;
+  const deltaText =
+    d && d.delta_pts !== null
+      ? d.delta_pts > 0
+        ? ` (+${d.delta_pts} pts vs previous run)`
+        : d.delta_pts < 0
+          ? ` (${d.delta_pts} pts vs previous run)`
+          : " (unchanged vs previous run)"
+      : "";
+  const headline = d
+    ? `${brand} is cited in ${fmtPct(d.citation_rate)} of answers${escapeHtml(deltaText)}.`
+    : `Your ${brand} visibility report is ready.`;
+  const metricsBlock = d
+    ? `<div class="stats"><div><span class="label">Answer citation rate</span><strong>${fmtPct(d.citation_rate)}</strong></div><div><span class="label">Linked web citations</span><strong>${fmtPct(d.linked_rate)}</strong></div><div><span class="label">Answers analyzed</span><strong>${d.samples_total}</strong></div></div>`
+    : "";
+  const sourceNote =
+    d && d.top_missing_source
+      ? `<p><strong>Top third-party source to target:</strong> ${escapeHtml(d.top_missing_source)}${d.third_party_share !== null ? ` (${fmtPct(d.third_party_share)} of all retrieved sources were third-party sites)` : ""}.</p>`
+      : "";
+  const actionBlock =
+    d && d.top_action_title
+      ? `<div class="callout"><span class="kicker">Highest-leverage next move</span><p style="margin:8px 0 6px"><strong>${escapeHtml(d.top_action_title)}</strong></p>${d.top_action_summary ? `<p class="muted" style="margin:0;font-size:15px">${escapeHtml(d.top_action_summary)}</p>` : ""}</div>`
+      : "";
+  const dashLink =
+    d?.dashboard_url
+      ? `<p><a href="${escapeHtml(d.dashboard_url)}" style="color:#376b5b;font-weight:600">Open interactive brand workspace &rarr;</a></p>`
+      : "";
+
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Your openllmrank report is ready</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=DM+Sans:wght@400;500;600&display=swap">
@@ -111,19 +156,27 @@ export function renderReportReadyHtml(args: {
 body{margin:0;background:#fbf8f0;color:#241f19;font-family:"DM Sans",-apple-system,BlinkMacSystemFont,sans-serif;line-height:1.55}
 .wrap{max-width:600px;margin:0 auto;padding:48px 28px}
 .kicker{font-size:12px;font-weight:700;letter-spacing:.11em;text-transform:uppercase;color:#376b5b}
-h1{font-family:"Fraunces",Georgia,serif;font-size:36px;font-weight:500;line-height:1.05;margin:12px 0 20px;letter-spacing:-0.01em}
+h1{font-family:"Fraunces",Georgia,serif;font-size:34px;font-weight:500;line-height:1.06;margin:12px 0 20px;letter-spacing:-0.015em}
 p{font-size:16px;color:#241f19;margin:0 0 16px}
 .muted{color:#756c60}
-.button{display:inline-block;background:#376b5b;color:#fbf8f0;text-decoration:none;border-radius:7px;padding:14px 22px;font-weight:700;margin:10px 0 18px}
+.stats{display:flex;gap:24px;flex-wrap:wrap;padding:16px 0;margin:20px 0;border-top:1px solid #e3d8c6;border-bottom:1px solid #e3d8c6}
+.stats .label{display:block;font-size:12px;color:#756c60}
+.stats strong{font-family:"Fraunces",Georgia,serif;font-size:28px;font-weight:500;font-variant-numeric:tabular-nums}
+.callout{background:#f2eadc;border:1px solid #e3d8c6;border-radius:7px;padding:16px 18px;margin:18px 0 22px}
+.button{display:inline-block;background:#376b5b;color:#fbf8f0;text-decoration:none;border-radius:7px;padding:14px 22px;font-weight:700;margin:10px 0 14px}
 .url{word-break:break-all;font-size:13px;color:#756c60}
 hr{border:0;border-top:1px solid #e3d8c6;margin:32px 0}
 .sig{font-family:"Fraunces",Georgia,serif;font-style:italic;color:#756c60}
 </style></head>
 <body><div class="wrap">
-<span class="kicker">Report ready</span>
-<h1>Your ${brand} visibility report is ready.</h1>
-<p>Open the report in your browser for the clean table layout, highlighted model responses, and provider breakdown.</p>
+<span class="kicker">Visibility briefing</span>
+<h1>${headline}</h1>
+${metricsBlock}
+${sourceNote}
+${actionBlock}
+<p>Open the full report in your browser for source intelligence, highlighted model responses, and provider breakdown.</p>
 <p><a class="button" href="${url}">View report</a></p>
+${dashLink}
 <p class="url">${url}</p>
 <hr>
 <p class="sig">— openllmrank</p>
@@ -133,13 +186,27 @@ hr{border:0;border-top:1px solid #e3d8c6;margin:32px 0}
 export function renderReportReadyText(args: {
   brand_name: string;
   report_url: string;
+  digest?: ReportEmailDigest;
 }): string {
-  return `Your openllmrank visibility report for ${args.brand_name} is ready.
-
-View it here:
-${args.report_url}
-
-— openllmrank`;
+  const d = args.digest;
+  const lines = [
+    d
+      ? `${args.brand_name} AI visibility briefing: ${fmtPct(d.citation_rate)} answer citation rate (${fmtPct(d.linked_rate)} linked citations across ${d.samples_total} answers).`
+      : `Your openllmrank visibility report for ${args.brand_name} is ready.`,
+  ];
+  if (d?.top_missing_source) {
+    lines.push("", `Top third-party source to target: ${d.top_missing_source}`);
+  }
+  if (d?.top_action_title) {
+    lines.push("", `Highest-leverage next move: ${d.top_action_title}`);
+    if (d.top_action_summary) lines.push(d.top_action_summary);
+  }
+  lines.push("", "View report:", args.report_url);
+  if (d?.dashboard_url) {
+    lines.push("", "Interactive brand workspace:", d.dashboard_url);
+  }
+  lines.push("", "— openllmrank");
+  return lines.join("\n");
 }
 
 export async function sendReport(args: {
@@ -147,17 +214,23 @@ export async function sendReport(args: {
   to: string;
   brand_name: string;
   reportUrl: string;
+  digest?: ReportEmailDigest;
 }): Promise<EmailResult> {
+  const subject = args.digest
+    ? `${args.brand_name} AI visibility: ${fmtPct(args.digest.citation_rate)}${args.digest.delta_pts !== null && args.digest.delta_pts !== 0 ? ` (${args.digest.delta_pts > 0 ? "+" : ""}${args.digest.delta_pts} pts)` : ""}`
+    : `Your openllmrank visibility report for ${args.brand_name}`;
   return await sendOrStub({
     to: args.to,
-    subject: `Your openllmrank visibility report for ${args.brand_name}`,
+    subject,
     htmlBody: renderReportReadyHtml({
       brand_name: args.brand_name,
       report_url: args.reportUrl,
+      digest: args.digest,
     }),
     textBody: renderReportReadyText({
       brand_name: args.brand_name,
       report_url: args.reportUrl,
+      digest: args.digest,
     }),
     tag: "report",
     jobId: args.jobId,
