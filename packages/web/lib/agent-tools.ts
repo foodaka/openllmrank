@@ -118,6 +118,9 @@ export async function discoverQuestions(
     brand: suggestions.name,
     category: suggestions.category,
     questions: suggestions.prompts,
+    ...(suggestions.competitors?.length
+      ? { suggested_competitors: suggestions.competitors }
+      : {}),
   };
 }
 

@@ -23,4 +23,29 @@ describe("report-ready email", () => {
     });
     expect(text).toContain("https://app.openllmrank.com/reports/report-id");
   });
+
+  test("renders rich editorial digest stats, missing source, and top action without tables", () => {
+    const html = renderReportReadyHtml({
+      brand_name: "Plausible",
+      report_url: "https://openllmrank.io/reports/report-id",
+      digest: {
+        citation_rate: 0.38,
+        linked_rate: 0.19,
+        samples_total: 150,
+        delta_pts: 6,
+        third_party_share: 0.74,
+        top_action_title: "Add Plausible to G2 Product Analytics",
+        top_action_summary: "G2 appeared in 24/150 answers.",
+        top_missing_source: "g2.com/categories/product-analytics (24/150 answers)",
+        dashboard_url: "https://openllmrank.io/dashboard/brand-1",
+      },
+    });
+    expect(html).toContain("38%");
+    expect(html).toContain("+6 pts vs previous run");
+    expect(html).toContain("19%");
+    expect(html).toContain("g2.com/categories/product-analytics");
+    expect(html).toContain("Add Plausible to G2 Product Analytics");
+    expect(html).toContain("/dashboard/brand-1");
+    expect(html).not.toContain("<table");
+  });
 });

@@ -1,5 +1,16 @@
 import type { CallRow, CitationRow, PromptRow, RunRow } from "./db";
 import type { CitationRate, GapRow } from "./gap";
+import {
+  buildActionPlan,
+  buildQuestionSummaries,
+  computeHeadlineMetrics,
+  discoverUntrackedBrands,
+  extractSourceAnatomy,
+  parseSearchResults,
+  resolveSourceDomain,
+  type CrawlFindingBrief,
+  type SourceAnatomy,
+} from "./insights";
 
 export type HtmlReportArgs = {
   brand_name: string;
@@ -18,6 +29,7 @@ export type HtmlReportArgs = {
   configured_models?: Array<{ provider: string; model: string }>;
   expected_calls?: number;
   failed_calls?: number;
+  crawl_findings?: CrawlFindingBrief[];
 };
 
 type HistoryPoint = {
@@ -74,7 +86,43 @@ export function sparklinePath(values: number[], width = 160, height = 34, pad = 
 
 export function renderHtmlReport(args: HtmlReportArgs): string {
   const brandRateRows = args.rates.filter((r) => r.brand === args.brand_name);
-  const visibility = computeVisibility(brandRateRows);
+  const prompts = args.prompts ?? inferPromptsFromRates(args.rates);
+  const headline = computeHeadlineMetrics({
+    calls: args.calls,
+    citations: args.citations,
+    prompts,
+    brandName: args.brand_name,
+    competitorNames: args.competitor_names,
+  });
+  // Unified metric: Answer Citation Rate across all successful samples (matches
+  // dashboard run_metrics.own_citation_rate and provider averages). Falls back
+  // to rate average when calls are omitted in minimal unit-test fixtures.
+  const visibility = headline.samplesTotal > 0
+    ? headline.answerCitationRate
+    : computeVisibility(brandRateRows);
+  const sourceAnatomy = extractSourceAnatomy({
+    calls: args.calls,
+    citations: args.citations,
+    prompts,
+    brandName: args.brand_name,
+    brandWebsite: args.brand_website,
+    competitorNames: args.competitor_names,
+  });
+  const questionSummaries = buildQuestionSummaries({
+    calls: args.calls,
+    citations: args.citations,
+    prompts,
+    rates: args.rates,
+    brandName: args.brand_name,
+    brandWebsite: args.brand_website,
+    competitorNames: args.competitor_names,
+  });
+  const untrackedBrands = discoverUntrackedBrands({
+    calls: args.calls,
+    prompts,
+    brandName: args.brand_name,
+    competitors: args.competitor_names.map((name) => ({ name })),
+  });
   const history = computeHistory(args);
   const trend = computeVisibilityTrend(args);
   const losing = args.gaps.filter((g) => g.gap_score > 0);
@@ -89,6 +137,7 @@ export function renderHtmlReport(args: HtmlReportArgs): string {
   const providerChart = renderProviderChart(args.rates, args.brand_name, topCompetitors);
   const historyChart = renderHistory(history, [args.brand_name, ...topCompetitors]);
   const noData = successfulSamples === 0;
+  const hasSources = sourceAnatomy.totalUrls > 0;
 
   return `<!doctype html>
 <html lang="en">
@@ -127,6 +176,7 @@ html{scroll-behavior:smooth;scroll-padding-top:24px}
 .evidence-metric{display:grid;gap:8px;font-size:14px;padding-top:25px;overflow-wrap:anywhere}.evidence-metric strong{font-size:20px;font-weight:500}.evidence-metric .competitor-rate{font-size:16px;color:var(--muted)}.rate small{font-size:13px;color:var(--muted);font-weight:400}.metric-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.evidence-metric .bar{min-width:0;width:100%;height:6px}
 .evidence-body{padding:28px 32px 32px;background:rgba(255,255,255,.38);border-top:1px solid var(--line)}.response-meta{display:flex;gap:16px;align-items:center;justify-content:space-between;margin-bottom:24px}.response-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:13px}.response{margin:0;max-width:76ch;max-height:none;overflow:visible;padding:0;background:none;border:0;border-radius:0;color:var(--ink);font-size:16px;line-height:1.75;overflow-wrap:anywhere}.response p{margin:0 0 16px}.response ol,.response ul{margin:0 0 20px;padding-left:24px}.response li{padding-left:4px;margin-bottom:12px}.response a{text-decoration:underline;text-underline-offset:3px}.response a:visited{color:var(--accent-2)}.response-heading{font-family:"Fraunces",Georgia,serif;font-size:23px;line-height:1.3;padding-top:12px}.response-note{margin:24px 0 0;padding-top:16px;border-top:1px solid var(--line);font-size:14px;color:var(--muted)}
 .comparison-label{display:block;color:var(--muted);font-size:14px;margin-bottom:8px}.select{font:inherit;min-height:44px}.chart-key{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 6px 0 14px;background:var(--accent-2)}.chart-key.own{margin-left:0;background:var(--accent)}footer{font-size:14px}.chart-row{grid-template-columns:minmax(80px,110px) minmax(0,1fr) 46px}
+.signal-stats{display:flex;gap:24px;flex-wrap:wrap;margin-top:16px;padding-top:16px;border-top:1px solid var(--line);font-size:14px}.signal-stats strong{display:block;font-family:"Fraunces",Georgia,serif;font-size:24px;font-weight:500;color:var(--ink);font-variant-numeric:tabular-nums}.source-mix{display:flex;height:10px;border-radius:999px;overflow:hidden;gap:2px;margin:0 0 14px}.source-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin-bottom:20px}.tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:3px;background:var(--soft);color:var(--muted)}.tag-loss{background:rgba(159,58,33,.12);color:var(--loss)}.tag-win{background:rgba(71,111,83,.13);color:var(--win)}.tag-warn{background:rgba(184,107,43,.14);color:#8c4c19}.tag-accent{background:rgba(55,107,91,.12);color:var(--accent)}.call-sources{margin:20px 0 0;padding-top:16px;border-top:1px solid var(--line)}.call-sources ul{margin:8px 0 0;padding-left:18px;font-size:14px}.call-sources li{margin:0 0 6px}.untracked-box{margin-top:16px;padding:14px 16px;background:var(--soft);border:1px solid var(--line);border-radius:7px;font-size:14px}
 @media(max-width:820px){.report-nav{display:block;margin-bottom:24px}.report-nav>div{gap:8px 20px;margin-top:8px}.report-wordmark span{font-size:13px}.hero>.panel{padding:20px 0 0;border-left:0;border-top:1px solid var(--line)}.meta{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.meta .value{font-size:16px}.meta .label{font-size:12px}.evidence-columns{display:none}.evidence-summary{grid-template-columns:repeat(3,minmax(0,1fr));gap:20px 12px;padding:24px 0}.evidence-question{grid-column:1/-1}.evidence-metric{padding-top:0;font-size:14px}.metric-label{position:static;width:auto;height:auto;overflow:visible;clip-path:none;font-size:12px;color:var(--muted)}.evidence-metric strong{font-size:20px}.evidence-body{padding:24px 16px}.response-meta{display:grid;gap:12px}.response{font-size:16px}.response-heading{font-size:22px}.evidence-row[open]>.evidence-summary{padding-left:12px;padding-right:12px}.section{padding:28px 0}.two>.panel{min-width:0;padding:20px 16px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
 @media print{.report-nav{display:none}.evidence-body{display:block!important}details::details-content{content-visibility:visible!important}.response{max-height:none}.evidence-summary{break-inside:avoid}.evidence-toggle{display:none}}
@@ -134,7 +184,7 @@ html{scroll-behavior:smooth;scroll-padding-top:24px}
 </head>
 <body>
 <main class="wrap">
-<nav class="report-nav" aria-label="Report navigation"><a class="report-wordmark" href="#top">openllmrank<span> / Visibility report</span></a><div><a href="#actions">Actions</a><a href="#gaps">Gap analysis</a><a href="#providers">Providers</a><a href="#methodology">Methodology</a></div></nav>
+<nav class="report-nav" aria-label="Report navigation"><a class="report-wordmark" href="#top">openllmrank<span> / Visibility report</span></a><div><a href="#actions">Actions</a>${hasSources ? '<a href="#sources">Sources</a>' : ""}<a href="#gaps">Gap analysis</a><a href="#providers">Providers</a><a href="#methodology">Methodology</a></div></nav>
 <header id="top">
 <div>
 <div class="kicker">Grounded LLM visibility</div>
@@ -150,19 +200,25 @@ html{scroll-behavior:smooth;scroll-padding-top:24px}
 ${failedSamples > 0 ? `<div class="coverage-warning"><strong>Partial data:</strong> ${failedSamples} of ${expectedSamples} planned calls failed. Scores use the ${successfulSamples} successful calls only, so compare this report cautiously.</div>` : ""}
 <section class="hero">
 <div class="score">
-<span class="label">AI visibility score ${infoTip("Percent of prompt-provider pairs where your brand was cited in at least one sample.")}</span>
+<span class="label">Answer citation rate ${infoTip("Share of successful AI answers where your brand was mentioned or cited. Matches the provider averages and dashboard trend.")}</span>
 <strong data-testid="hero-score">${formatPercent(visibility)}</strong>
 <div class="trend">${renderTrend(trend)}</div>
 </div>
 <div class="panel">
 <h2>Signal</h2>
-<p class="muted">${noData ? "No successful calls in this window yet. Run openllmrank run first." : `${escapeHtml(args.brand_name)} appears in ${formatPercent(visibility)} of prompt-provider pairs at least once. Explore the questions below to see where competitors lead and where your brand is tied or ahead.`}</p>
+<p class="muted">${noData ? "No successful calls in this window yet. Run openllmrank run first." : `${escapeHtml(args.brand_name)} was cited in ${formatPercent(visibility)} of ${successfulSamples} sampled answers${hasSources ? `, while ${formatPercent(sourceAnatomy.thirdPartyShare)} of retrieved web sources were third-party sites` : ""}. Explore the actions, sources, and questions below.`}</p>
+${noData ? "" : `<div class="signal-stats"><div><span class="muted">Linked web citations</span><strong>${formatPercent(headline.linkedCitationRate)}</strong></div><div><span class="muted">Prompt coverage</span><strong>${headline.promptsCited} / ${headline.promptsTotal || brandRateRows.length}</strong></div><div><span class="muted">Share of voice</span><strong>${formatPercent(headline.shareOfVoice)}</strong></div></div>`}
+${untrackedBrands.length > 0 ? `<div class="untracked-box"><span class="kicker">Untracked brands appearing</span><p style="margin:6px 0 0">Detected outside your competitor list: ${untrackedBrands.slice(0, 3).map((b) => `<strong>${escapeHtml(b.name)}</strong> (${formatPercent(b.rate)})`).join(" · ")}.</p></div>` : ""}
 </div>
 </section>
 <section class="section">
 <h2 id="actions">Priority actions</h2>
-${renderPriorityActions(losing, args)}
+${renderPriorityActions(losing, args, questionSummaries, sourceAnatomy)}
 </section>
+${hasSources ? `<section class="section">
+<h2 id="sources">Sources AI read</h2>
+${renderSourceAnatomy(sourceAnatomy, args.brand_name)}
+</section>` : ""}
 <section class="section">
 <h2 id="gaps">Gap analysis</h2>
 <p class="section-intro">Where competitors appear more often. A 33-point gap means, for example, a competitor appears in 100% of responses and your brand in 67%. Open a question to read the evidence.</p>
@@ -212,34 +268,112 @@ function renderGapTable(rows: GapRow[], args: HtmlReportArgs, empty: string): st
   return `<div class="evidence-list" data-evidence-list>${filters}<div class="evidence-columns" aria-hidden="true"><span>Provider / buyer question</span><span>Your citation rate</span><span>Top competitor</span><span>Comparison</span></div>${rows
     .map((g) => {
       const best = g.competitors[0];
-      const response = findRecentResponse(args.calls, args.rates, g);
+      const recentCall = findRecentCall(args.calls, args.rates, g);
+      const response = recentCall?.response_text ?? null;
+      const callSources = recentCall ? renderCallSources(recentCall.search_results_json) : "";
       const width = Math.min(100, Math.abs(g.gap_score) * 100);
       const points = Math.round(Math.abs(g.gap_score) * 100);
       const comparison = g.gap_score > 0 ? `${points}-point gap` : g.gap_score < 0 ? `${points}-point lead` : g.brand_rate > 0 ? "Tied" : "No mentions";
       const explanation = g.gap_score === 0 ? (g.brand_rate > 0 ? "Your citation rate matches the top tracked competitor." : "Neither your brand nor a tracked competitor was detected.") : `${formatPercent(Math.max(g.brand_rate, best?.rate ?? 0))} minus ${formatPercent(Math.min(g.brand_rate, best?.rate ?? 0))}. Difference in percentage points, calculated before rounding.`;
       const metrics = `<span class="evidence-question"><span class="provider">${escapeHtml(providerLabel(g.provider))}</span><span class="question-text">${escapeHtml(g.prompt_text)}</span><span class="evidence-toggle">${response ? '<span class="when-closed">Read AI response</span><span class="when-open">Hide AI response</span><span class="disclosure-arrow" aria-hidden="true">↓</span>' : 'No response available'}</span></span><span class="evidence-metric"><span class="metric-label">Your citation rate</span><strong class="rate">${formatPercent(g.brand_rate)}</strong></span><span class="evidence-metric"><span class="metric-label">Top competitor</span><span>${best ? escapeHtml(best.name) : "—"}</span>${best ? `<strong class="rate competitor-rate">${formatPercent(best.rate)}</strong>` : ""}</span><span class="evidence-metric"><span class="metric-label">Comparison</span><strong class="rate" style="font-size:14px" title="${escapeHtml(explanation)}">${comparison}</strong>${g.gap_score !== 0 ? `<span class="bar" aria-hidden="true"><span style="width:${round(width)}%;background:${gapColor(g.gap_score)}"></span></span>` : ""}</span>`;
       if (!response) return `<div class="evidence-row evidence-summary" data-provider="${escapeHtml(g.provider)}">${metrics}</div>`;
-      return `<details class="evidence-row" data-provider="${escapeHtml(g.provider)}"><summary class="evidence-summary">${metrics}</summary><div class="evidence-body"><div class="response-meta"><span class="kicker">Most recent response · ${escapeHtml(providerLabel(g.provider))}</span><span class="response-legend"><span class="mark-brand">${escapeHtml(args.brand_name)}</span>${best ? `<span class="mark-competitor">${escapeHtml(best.name)}</span>` : ""}</span></div><div class="response">${renderResponseHtml(response, args.brand_name, best?.name)}</div><p class="response-note">One response is shown. Citation rates above include all successful samples in this reporting window.</p></div></details>`;
+      return `<details class="evidence-row" data-provider="${escapeHtml(g.provider)}"><summary class="evidence-summary">${metrics}</summary><div class="evidence-body"><div class="response-meta"><span class="kicker">Most recent response · ${escapeHtml(providerLabel(g.provider))}</span><span class="response-legend"><span class="mark-brand">${escapeHtml(args.brand_name)}</span>${best ? `<span class="mark-competitor">${escapeHtml(best.name)}</span>` : ""}</span></div><div class="response">${renderResponseHtml(response, args.brand_name, best?.name)}</div>${callSources}<p class="response-note">One response is shown. Citation rates above include all successful samples in this reporting window.</p></div></details>`;
     }).join("")}<p class="evidence-empty" data-evidence-empty hidden>No matching questions. Try a different search or choose all providers.</p></div>`;
 }
 
-function renderPriorityActions(rows: GapRow[], args: HtmlReportArgs): string {
-  const priorities = rows.slice(0, 3);
-  if (priorities.length === 0) {
+function renderPriorityActions(
+  rows: GapRow[],
+  args: HtmlReportArgs,
+  questionSummaries: ReturnType<typeof buildQuestionSummaries>,
+  sourceAnatomy: SourceAnatomy,
+): string {
+  const plan = buildActionPlan({
+    questions: questionSummaries,
+    sourceAnatomy,
+    brandName: args.brand_name,
+    brandWebsite: args.brand_website,
+    crawlFindings: args.crawl_findings,
+    maxActions: 5,
+  });
+
+  if (plan.length === 0) {
     return `<p class="muted">No tracked competitor currently leads on a measured prompt. Defend the strongest pages behind your current citations and repeat the same prompt set on the next run.</p>`;
   }
-  const site = websiteLabel(args.brand_website);
-  return `<div class="actions">${priorities.map((gap, index) => {
-    const competitor = gap.competitors[0];
-    const source = competitor
-      ? findGroundedSource(args.citations, gap.prompt_id, competitor.name)
-      : null;
-    const target = site ? ` on ${site}` : " on your site";
-    const evidence = source
-      ? `<p><a href="${escapeHtml(source)}" target="_blank" rel="noopener noreferrer">Inspect a source cited for ${escapeHtml(competitor!.name)} →</a></p>`
-      : `<p class="muted">No competitor source URL was captured for this prompt; start with the model response below.</p>`;
-    return `<article class="action"><span class="action-rank">Priority ${index + 1} · ${escapeHtml(providerLabel(gap.provider))}</span><h3>Close a ${Math.round(gap.gap_score * 100)}-point gap</h3><p><strong>Buyer question:</strong> ${escapeHtml(gap.prompt_text)}</p><p>${escapeHtml(competitor?.name ?? "A competitor")} leads at ${formatPercent(competitor?.rate ?? 0)}. Publish or strengthen a decision page${escapeHtml(target)} that answers this exact question in the opening paragraph, compares the buyer criteria in a scannable table, and backs claims with dated first-party evidence.</p>${evidence}</article>`;
+
+  return `<div class="actions">${plan.map((action) => {
+    // Also surface any grounded_source citation captured for the top losing gap
+    // when the action doesn't already carry a URL from search_results_json.
+    let urls = action.urls.filter(safeHttpUrl);
+    if (urls.length === 0 && rows.length > 0) {
+      const matchingGap = rows.find((g) => action.evidence.includes(g.prompt_text));
+      const comp = matchingGap?.competitors[0];
+      const fallbackUrl = matchingGap && comp
+        ? findGroundedSource(args.citations, matchingGap.prompt_id, comp.name)
+        : null;
+      if (fallbackUrl) urls = [fallbackUrl];
+    }
+    const bucketCls = action.bucket === "Technical"
+      ? "tag-loss"
+      : action.bucket === "Off-Site"
+        ? "tag-warn"
+        : action.bucket === "On-Site"
+          ? "tag-accent"
+          : "";
+    const linksHtml = urls.length > 0
+      ? `<p>${urls.map((u) => `<a href="${escapeHtml(u)}" target="_blank" rel="noopener noreferrer">Inspect cited source (${escapeHtml(resolveSourceDomain({ url: u }).domain)}) →</a>`).join(" &middot; ")}</p>`
+      : "";
+    const outreachHtml = action.outreach
+      ? `<p class="muted"><strong>Playbook:</strong> ${escapeHtml(action.outreach)}</p>`
+      : "";
+    return `<article class="action"><span class="action-rank">Priority ${action.priority}<br><span class="tag ${bucketCls}" style="margin-top:6px">${escapeHtml(action.bucket)}</span></span><h3>${escapeHtml(action.title)}</h3><p>${escapeHtml(action.summary)}</p><p class="muted"><strong>Evidence:</strong> ${escapeHtml(action.evidence)} · ${escapeHtml(action.impact)}</p>${outreachHtml}${linksHtml}</article>`;
   }).join("")}</div>`;
+}
+
+function renderSourceAnatomy(anatomy: SourceAnatomy, brandName: string): string {
+  const shares = anatomy.categoryShares;
+  const segments = [
+    { key: "editorial" as const, label: "Editorial & listicles", color: "#b86b2b" },
+    { key: "review" as const, label: "Review marketplaces", color: "#376b5b" },
+    { key: "competitor" as const, label: "Competitor sites", color: "#9f3a21" },
+    { key: "community" as const, label: "Community", color: "#756c60" },
+    { key: "own" as const, label: "Your site", color: "#476f53" },
+  ];
+  const bar = `<div class="source-mix" role="img" aria-label="Retrieved source mix">${segments.map((s) => shares[s.key] > 0 ? `<span style="width:${round(shares[s.key] * 100)}%;background:${s.color}" title="${s.label}: ${formatPercent(shares[s.key])}"></span>` : "").join("")}</div>`;
+  const legend = `<div class="source-legend">${segments.map((s) => `<span><span class="chart-key" style="margin-left:0;background:${s.color}"></span>${s.label} <strong>${formatPercent(shares[s.key])}</strong></span>`).join("")}</div>`;
+  const rows = anatomy.topSources.slice(0, 10).map((s) => {
+    const statusCls = s.status === "missing" ? "tag-loss" : s.status === "own" || s.status === "present" ? "tag-win" : "tag-warn";
+    const statusLabel = s.status === "missing" ? `Not detected (${brandName})` : s.status === "own" ? "Your site" : s.status === "competitor" ? "Competitor site" : "Detected";
+    const comps = s.competitorsPresent.length > 0 ? s.competitorsPresent.join(", ") : "—";
+    return `<tr><td><a href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer"><strong>${escapeHtml(s.domain)}</strong></a><div class="muted" style="font-size:13px">${escapeHtml(s.displayPath)}</div></td><td class="rate">${s.answersCiting} / ${s.totalAnswers}</td><td>${escapeHtml(comps)}</td><td><span class="tag ${statusCls}">${escapeHtml(statusLabel)}</span></td></tr>`;
+  }).join("");
+  return `<p class="section-intro">Across ${anatomy.totalUrls} retrieved web citations (${anatomy.uniqueDomains} unique domains), ${formatPercent(anatomy.thirdPartyShare)} were third-party sites rather than vendor domains. Focus outreach on high-frequency pages where competitors appear and ${escapeHtml(brandName)} is missing.</p>${bar}${legend}<table><thead><tr><th>Cited page</th><th>Answers</th><th>Competitors</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function renderCallSources(searchResultsJson: string): string {
+  const sources = parseSearchResults(searchResultsJson);
+  if (sources.length === 0) return "";
+  const items = sources.slice(0, 8).map((s) => {
+    const resolved = resolveSourceDomain(s);
+    const label = s.title && s.title !== resolved.domain ? `${resolved.domain} — ${s.title}` : `${resolved.domain}${resolved.displayPath}`;
+    return `<li><a href="${escapeHtml(resolved.isVertexRedirect ? `https://${resolved.domain}` : s.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a></li>`;
+  }).join("");
+  return `<div class="call-sources"><span class="kicker">Grounded sources retrieved (${sources.length})</span><ul>${items}</ul></div>`;
+}
+
+function inferPromptsFromRates(rates: CitationRate[]): PromptRow[] {
+  const seen = new Map<string, PromptRow>();
+  for (const r of rates) {
+    if (seen.has(r.prompt_id)) continue;
+    seen.set(r.prompt_id, {
+      prompt_id: r.prompt_id,
+      prompt_text: r.prompt_text,
+      provider: r.provider,
+      model: "",
+      config_blob: "{}",
+      created_at: "",
+    });
+  }
+  return [...seen.values()];
 }
 
 export function findGroundedSource(
@@ -398,12 +532,12 @@ function topCompetitorNames(rates: CitationRate[], competitors: string[]): strin
     .map((r) => r.name);
 }
 
-function findRecentResponse(calls: CallRow[], rates: CitationRate[], gap: GapRow): string | null {
+function findRecentCall(calls: CallRow[], rates: CitationRate[], gap: GapRow): CallRow | null {
   const providerByPrompt = new Map(rates.map((r) => [r.prompt_id, r.provider]));
   const matches = calls
     .filter((c) => c.error_code === null && c.prompt_id === gap.prompt_id && providerByPrompt.get(c.prompt_id) === gap.provider)
     .sort((a, b) => b.ts.localeCompare(a.ts));
-  return matches[0]?.response_text ?? null;
+  return matches[0] ?? null;
 }
 
 function renderResponseHtml(text: string, brand: string, competitor?: string): string {

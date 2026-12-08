@@ -13,6 +13,8 @@ import {
 import { getRerunQuota } from "@/lib/rerun-quota";
 import { userClient } from "@/lib/supabase-server";
 import { buildSecondaryStandfirst } from "@/lib/trend-data";
+import { getBrandWorkspaceData } from "@/lib/workspace-data";
+import { BrandWorkspace } from "../_components/brand-workspace";
 import { TrendChart } from "../_components/trend-chart";
 import { RateBars } from "../_components/rate-bars";
 import { RerunControl } from "../_components/rerun-control";
@@ -143,6 +145,8 @@ export default async function BrandDashboard({
     );
   }
 
+  const workspace = await getBrandWorkspaceData({ brand, metrics });
+
   const previous = metrics.at(-2);
   const dir = previous
     ? direction(latest.own_citation_rate, previous.own_citation_rate)
@@ -153,7 +157,7 @@ export default async function BrandDashboard({
     (a, b) => b[1] - a[1],
   );
 
-  return (
+  const overviewHeroSlot = (
     <>
       <span className="kicker">Week of {longDate(latest.computed_at)}</span>
 
@@ -188,15 +192,57 @@ export default async function BrandDashboard({
       </p>
 
       {flashes}
+    </>
+  );
 
-      {metrics.length >= 2 ? (
-        <TrendChart metrics={metrics} ownName={brand.name} />
-      ) : (
-        <p className="note">
-          Your trend line starts with run two. One run is a snapshot; the point
-          of tracking is the direction.
-        </p>
-      )}
+  const trendSlot =
+    metrics.length >= 2 ? (
+      <TrendChart metrics={metrics} ownName={brand.name} />
+    ) : (
+      <p className="note">
+        Your trend line starts with run two. One run is a snapshot; the point
+        of tracking is the direction.
+      </p>
+    );
+
+  const rateBarsSlot = (
+    <RateBars
+      ownName={brand.name}
+      ownRate={latest.own_citation_rate}
+      competitors={latest.per_competitor_jsonb}
+    />
+  );
+
+  const footerControlsSlot = (
+    <>
+      {quota && <RerunControl brandId={brand.id} quota={quota} inFlight={inFlight} />}
+      {settingsLink}
+    </>
+  );
+
+  if (workspace) {
+    return (
+      <BrandWorkspace
+        brandId={brand.id}
+        brandName={brand.name}
+        brandWebsite={brand.website}
+        latestJobId={latest.job_id}
+        latestDateLabel={longDate(latest.computed_at)}
+        runsCount={metrics.length}
+        providerEntries={providerEntries}
+        workspace={workspace}
+        overviewHeroSlot={overviewHeroSlot}
+        trendSlot={trendSlot}
+        rateBarsSlot={rateBarsSlot}
+        footerControlsSlot={footerControlsSlot}
+      />
+    );
+  }
+
+  return (
+    <>
+      {overviewHeroSlot}
+      {trendSlot}
 
       <hr className="rule" />
 
@@ -206,11 +252,7 @@ export default async function BrandDashboard({
           Share of voice {pct(latest.share_of_voice)}
         </span>
       </div>
-      <RateBars
-        ownName={brand.name}
-        ownRate={latest.own_citation_rate}
-        competitors={latest.per_competitor_jsonb}
-      />
+      {rateBarsSlot}
 
       <hr className="rule" />
 
@@ -224,34 +266,6 @@ export default async function BrandDashboard({
         ))}
       </div>
 
-      {/* Only claim a gap when one exists. A brand that out-cites every rival
-          on every tracked question should be told that, not shown "you trail
-          by 0 points". */}
-      {latest.top_gap_prompt && (
-        <>
-          <hr className="rule" />
-          <span className="kicker">
-            {(latest.top_gap_score ?? 0) > 0.005 ? "Biggest gap" : "Where you lead"}
-          </span>
-          <h2 className="editorial-close">
-            {(latest.top_gap_score ?? 0) > 0.005
-              ? "Your widest gap of the run, and the one worth a page."
-              : "You lead this run."}
-          </h2>
-          <p className="sub editorial-detail">
-            {(latest.top_gap_score ?? 0) > 0.005 ? (
-              <>
-                &ldquo;{latest.top_gap_prompt}&rdquo; — you trail the leading
-                competitor by {Math.round((latest.top_gap_score ?? 0) * 100)} points
-                on this question.
-              </>
-            ) : (
-              "You out-cite every tracked competitor on all of your questions this run."
-            )}
-          </p>
-        </>
-      )}
-
       <hr className="rule" />
 
       <p className="brand-footer-links">
@@ -263,8 +277,7 @@ export default async function BrandDashboard({
           All {metrics.length} run{metrics.length === 1 ? "" : "s"}
         </Link>
       </p>
-      {quota && <RerunControl brandId={brand.id} quota={quota} inFlight={inFlight} />}
-      {settingsLink}
+      {footerControlsSlot}
     </>
   );
 }

@@ -77,7 +77,13 @@ export function WebsiteAssist({
     {error && <p className="field-error" role="alert">{error}</p>}
     {draft && <div className="assist-draft">
       <h2>Your suggested starting point</h2>
-      <dl><div><dt>Brand</dt><dd>{draft.name}</dd></div><div><dt>Category</dt><dd>{draft.category}</dd></div></dl>
+      <dl>
+        <div><dt>Brand</dt><dd>{draft.name}</dd></div>
+        <div><dt>Category</dt><dd>{draft.category}</dd></div>
+        {draft.competitors && draft.competitors.length > 0 && (
+          <div><dt>Suggested competitors</dt><dd>{draft.competitors.join(", ")}</dd></div>
+        )}
+      </dl>
       <h3>Questions buyers might ask</h3>
       <ol>{draft.prompts.map((prompt, i) => <li key={i}>{prompt}</li>)}</ol>
       <p className="assist-note">AI suggestions, based on your page—not measured search activity. Your existing brand details will be kept. {hasQuestions ? replaceNote : editNote}</p>

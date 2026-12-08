@@ -30,12 +30,16 @@ export function BrandForm({
   const [website, setWebsite] = useState(initial.website);
   const [name, setName] = useState(initial.name);
   const [category, setCategory] = useState(initial.category);
+  const [competitors, setCompetitors] = useState(initial.competitors);
   const [prompts, setPrompts] = useState(initial.prompts);
 
   function applyDraft(draft: WebsiteSuggestions) {
     // Keep anything the customer already typed; questions are replaced.
     if (!name.trim()) setName(draft.name);
     if (!category.trim()) setCategory(draft.category);
+    if (!competitors.trim() && draft.competitors && draft.competitors.length > 0) {
+      setCompetitors(draft.competitors.join("\n"));
+    }
     setPrompts(draft.prompts.join("\n"));
   }
 
@@ -129,7 +133,8 @@ export function BrandForm({
           id="brand-competitors"
           name="competitors"
           rows={5}
-          defaultValue={initial.competitors}
+          value={competitors}
+          onChange={(e) => setCompetitors(e.target.value)}
           placeholder={"Jira\nAsana | Asana.com\nMonday.com"}
           required
           aria-invalid={errors.competitors ? true : undefined}
