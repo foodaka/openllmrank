@@ -63,6 +63,7 @@ export function migrate(db: Database): void {
       ts                  TEXT NOT NULL,
       response_text       TEXT NOT NULL DEFAULT '',
       search_results_json TEXT NOT NULL DEFAULT '[]',
+      search_queries_json TEXT NOT NULL DEFAULT '[]',
       latency_ms          INTEGER NOT NULL DEFAULT 0,
       tokens_in           INTEGER NOT NULL DEFAULT 0,
       tokens_out          INTEGER NOT NULL DEFAULT 0,
@@ -89,6 +90,15 @@ export function migrate(db: Database): void {
     CREATE INDEX IF NOT EXISTS idx_citations_prompt ON citations(prompt_id);
     CREATE INDEX IF NOT EXISTS idx_citations_run    ON citations(run_id);
   `);
+
+  // Idempotent migration for existing SQLite databases created before query fan-out capture.
+  const callCols = db
+    .query<{ name: string }, []>(`PRAGMA table_info(calls)`)
+    .all()
+    .map((c) => c.name);
+  if (!callCols.includes("search_queries_json")) {
+    db.exec(`ALTER TABLE calls ADD COLUMN search_queries_json TEXT NOT NULL DEFAULT '[]'`);
+  }
 }
 
 export function upsertPrompt(
@@ -169,6 +179,7 @@ export function insertCall(
     sample_index: number;
     response_text: string;
     search_results_json: string;
+    search_queries_json?: string;
     latency_ms: number;
     tokens_in: number;
     tokens_out: number;
@@ -180,8 +191,8 @@ export function insertCall(
   db.run(
     `INSERT OR REPLACE INTO calls
        (run_id, prompt_id, sample_index, ts, response_text, search_results_json,
-        latency_ms, tokens_in, tokens_out, cost_usd, error_code, error_message)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        search_queries_json, latency_ms, tokens_in, tokens_out, cost_usd, error_code, error_message)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       args.run_id,
       args.prompt_id,
@@ -189,6 +200,7 @@ export function insertCall(
       new Date().toISOString(),
       args.response_text,
       args.search_results_json,
+      args.search_queries_json ?? "[]",
       args.latency_ms,
       args.tokens_in,
       args.tokens_out,
@@ -225,6 +237,7 @@ export type CallRow = {
   ts: string;
   response_text: string;
   search_results_json: string;
+  search_queries_json?: string;
   latency_ms: number;
   tokens_in: number;
   tokens_out: number;

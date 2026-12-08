@@ -36,6 +36,22 @@ export type HeadlineMetrics = {
   linkedSamples: number;
 };
 
+export type SourceVerificationState =
+  | "verified_present"
+  | "verified_absent"
+  | "unverifiable";
+
+export type SourcePageCheck = {
+  sourceUrl: string;
+  domain: string;
+  httpStatus: number | null;
+  brandMentioned: boolean | null;
+  competitorsMentioned: string[];
+  excerpt: string | null;
+  errorReason: string | null;
+  checkedAt?: string;
+};
+
 export type SourceSummary = {
   key: string;
   domain: string;
@@ -50,6 +66,50 @@ export type SourceSummary = {
   ownPresent: boolean;
   status: SourceStatus;
   guidance: string;
+  verification?: {
+    state: SourceVerificationState;
+    httpStatus: number | null;
+    excerpt: string | null;
+    errorReason: string | null;
+    checkedAt?: string;
+  };
+};
+
+export type RivalPageGain = {
+  url: string;
+  domain: string;
+  displayPath: string;
+  title: string | null;
+  competitor: string;
+  providers: string[];
+  answersCiting: number;
+  isComparisonPage: boolean;
+};
+
+export type RivalThirdPartyGain = {
+  url: string;
+  domain: string;
+  displayPath: string;
+  title: string | null;
+  category: SourceCategory;
+  competitorsPresent: string[];
+  providers: string[];
+  answersCiting: number;
+};
+
+export type CompetitorMover = {
+  name: string;
+  previousRate: number;
+  latestRate: number;
+  deltaPts: number;
+};
+
+export type RivalNotes = {
+  comparedToRun: boolean;
+  newCompetitorPages: RivalPageGain[];
+  newThirdPartyGains: RivalThirdPartyGain[];
+  competitorMovers: CompetitorMover[];
+  summaryBullets: string[];
 };
 
 export type SourceAnatomy = {
@@ -69,6 +129,7 @@ export type SampleEvidence = {
   cited: boolean;
   linked: boolean;
   competitorsCited: string[];
+  searchQueries: string[];
   sources: Array<{
     url: string;
     domain: string;
@@ -77,6 +138,12 @@ export type SampleEvidence = {
     ownPresent: boolean;
     competitorsPresent: string[];
   }>;
+};
+
+export type SearchFanoutQuery = {
+  query: string;
+  providers: string[];
+  count: number;
 };
 
 export type QuestionSummary = {
@@ -91,6 +158,7 @@ export type QuestionSummary = {
   outcome: "winning" | "losing" | "tied" | "nobody_cited";
   perProvider: Record<string, number>;
   samplesTotal: number;
+  searchQueries: SearchFanoutQuery[];
   samplesByProvider: Record<string, SampleEvidence[]>;
 };
 
@@ -252,6 +320,37 @@ export function registrableDomain(hostname: string): string {
     return parts.slice(-3).join(".");
   }
   return lastTwo;
+}
+
+export function parseSearchQueries(raw: string | unknown): string[] {
+  let parsed: unknown = raw;
+  if (typeof raw === "string") {
+    if (!raw.trim() || raw === "[]") return [];
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(parsed)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of parsed) {
+    if (typeof item !== "string") continue;
+    const q = item.trim();
+    if (!q) continue;
+    const key = q.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(q);
+  }
+  return out;
+}
+
+export function isComparisonPath(pathOrUrl: string): boolean {
+  return /(?:^|\/|-)(?:vs|versus|compare|comparison|alternative|alternatives)(?:\/|-|$|\?)/i.test(
+    pathOrUrl,
+  );
 }
 
 export function parseSearchResults(raw: string | unknown): GroundedSource[] {
@@ -443,6 +542,7 @@ function buildSourceGuidance(args: {
   totalAnswers: number;
   competitorsPresent: string[];
   brandName: string;
+  verificationState?: SourceVerificationState;
 }): string {
   const share = `${args.answersCiting}/${args.totalAnswers} answers`;
   const comps = args.competitorsPresent.length
@@ -456,20 +556,37 @@ function buildSourceGuidance(args: {
   }
   if (args.category === "review") {
     if (args.status === "missing") {
-      return `Cited in ${share} with ${comps} present and ${args.brandName} not detected in the source metadata. Verify your ${args.domain} category placement, keep pricing/features current, and build verified customer reviews mentioning your core use cases.`;
+      const verifyNote =
+        args.verificationState === "verified_absent"
+          ? `${args.brandName} was confirmed absent in the live page body`
+          : `${args.brandName} was not detected in the source metadata`;
+      return `Cited in ${share} with ${comps} present and ${verifyNote}. Verify your ${args.domain} category placement, keep pricing/features current, and build verified customer reviews mentioning your core use cases.`;
     }
-    return `High-authority review source (${share}) where ${args.brandName} already appears. Keep reviews fresh and verify secondary category listings.`;
+    return `High-authority review source (${share}) where ${args.brandName} ${args.verificationState === "verified_present" ? "is verified in the page body" : "already appears"}. Keep reviews fresh and verify secondary category listings.`;
   }
   if (args.category === "community") {
     if (args.status === "missing") {
-      return `Community discussions on ${args.domain} appeared in ${share} (${comps} referenced). Participate authentically in active buyer threads and ensure current product docs answer the exact caveats raised there.`;
+      return `Community discussions on ${args.domain} appeared in ${share} (${comps} referenced${args.verificationState === "verified_absent" ? `, ${args.brandName} confirmed absent on page` : ""}). Participate authentically in active buyer threads and ensure current product docs answer the exact caveats raised there.`;
     }
     return `Community source (${share}) referencing ${args.brandName}. Check the response excerpts for outdated caveats or stale pricing claims.`;
   }
   if (args.status === "missing") {
-    return `Third-party editorial page cited in ${share} (${comps} surfaced, ${args.brandName} not detected). Pitch the author/editor with verified differentiators, current pricing, and a clear comparison summary.`;
+    const verifyNote =
+      args.verificationState === "verified_absent"
+        ? `${args.brandName} confirmed absent on the live page`
+        : `${args.brandName} not detected`;
+    return `Third-party editorial page cited in ${share} (${comps} surfaced, ${verifyNote}). Pitch the author/editor with verified differentiators, current pricing, and a clear comparison summary.`;
   }
-  return `Third-party editorial page (${share}) where ${args.brandName} is already detected. Monitor quarterly so your description stays accurate.`;
+  return `Third-party editorial page (${share}) where ${args.brandName} ${args.verificationState === "verified_present" ? "is verified in the live page body" : "is already detected"}. Monitor quarterly so your description stays accurate.`;
+}
+
+function canonicalSourceUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.hostname.toLowerCase().replace(/^www\./, "")}${u.pathname.replace(/\/$/, "") || "/"}`;
+  } catch {
+    return url.trim().toLowerCase();
+  }
 }
 
 export function extractSourceAnatomy(args: {
@@ -480,6 +597,7 @@ export function extractSourceAnatomy(args: {
   brandWebsite?: string | null;
   competitorNames: string[];
   competitorWebsites?: string[];
+  sourceChecks?: SourcePageCheck[];
   maxSources?: number;
 }): SourceAnatomy {
   const okCalls = args.calls.filter((c) => c.error_code === null);
@@ -618,20 +736,64 @@ export function extractSourceAnatomy(args: {
     community: totalUrls > 0 ? categoryCounts.community / totalUrls : 0,
   };
 
+  const checkByExactUrl = new Map<string, SourcePageCheck>();
+  const checkByCanonical = new Map<string, SourcePageCheck>();
+  for (const check of args.sourceChecks ?? []) {
+    checkByExactUrl.set(check.sourceUrl, check);
+    checkByCanonical.set(canonicalSourceUrl(check.sourceUrl), check);
+  }
+
   const maxSources = args.maxSources ?? 15;
   const topSources: SourceSummary[] = [...buckets.values()]
     .sort((a, b) => b.answerKeys.size - a.answerKeys.size || a.domain.localeCompare(b.domain))
     .slice(0, maxSources)
     .map((b) => {
+      const check =
+        checkByExactUrl.get(b.url) ?? checkByCanonical.get(canonicalSourceUrl(b.url));
+      let ownPresent = b.ownPresent;
+      const compSet = new Set(b.competitors);
+      let verification: SourceSummary["verification"];
+
+      if (check && b.category !== "own" && b.category !== "competitor") {
+        for (const comp of check.competitorsMentioned) compSet.add(comp);
+        if (check.brandMentioned === true) {
+          ownPresent = true;
+          verification = {
+            state: "verified_present",
+            httpStatus: check.httpStatus,
+            excerpt: check.excerpt,
+            errorReason: null,
+            checkedAt: check.checkedAt,
+          };
+        } else if (check.brandMentioned === false) {
+          ownPresent = false;
+          verification = {
+            state: "verified_absent",
+            httpStatus: check.httpStatus,
+            excerpt: check.excerpt,
+            errorReason: null,
+            checkedAt: check.checkedAt,
+          };
+        } else {
+          verification = {
+            state: "unverifiable",
+            httpStatus: check.httpStatus,
+            excerpt: null,
+            errorReason: check.errorReason,
+            checkedAt: check.checkedAt,
+          };
+        }
+      }
+
       const status: SourceStatus =
         b.category === "own"
           ? "own"
           : b.category === "competitor"
             ? "competitor"
-            : b.ownPresent
+            : ownPresent
               ? "present"
               : "missing";
-      const competitorsPresent = [...b.competitors].sort();
+      const competitorsPresent = [...compSet].sort();
       return {
         key: b.key,
         domain: b.domain,
@@ -643,8 +805,9 @@ export function extractSourceAnatomy(args: {
         totalAnswers,
         providers: [...b.providers].sort(),
         competitorsPresent,
-        ownPresent: b.ownPresent,
+        ownPresent,
         status,
+        verification,
         guidance: buildSourceGuidance({
           category: b.category,
           status,
@@ -653,6 +816,7 @@ export function extractSourceAnatomy(args: {
           totalAnswers,
           competitorsPresent,
           brandName: args.brandName,
+          verificationState: verification?.state,
         }),
       };
     });
@@ -749,6 +913,7 @@ export function buildQuestionSummaries(args: {
 
     let linkedCount = 0;
     const samplesByProvider: Record<string, SampleEvidence[]> = {};
+    const queryAgg = new Map<string, { query: string; providers: Set<string>; count: number }>();
     for (const call of qCalls) {
       const provider = promptById.get(call.prompt_id)?.provider ?? "unknown";
       const k = `${call.run_id}|${call.prompt_id}|${call.sample_index}`;
@@ -761,6 +926,18 @@ export function buildQuestionSummaries(args: {
       const competitorsCited = [
         ...new Set(callCits.filter((c) => c.brand !== args.brandName).map((c) => c.brand)),
       ];
+
+      const searchQueries = parseSearchQueries(call.search_queries_json);
+      for (const q of searchQueries) {
+        const qKey = q.toLowerCase();
+        let entry = queryAgg.get(qKey);
+        if (!entry) {
+          entry = { query: q, providers: new Set(), count: 0 };
+          queryAgg.set(qKey, entry);
+        }
+        entry.providers.add(provider);
+        entry.count += 1;
+      }
 
       const rawSources = parseSearchResults(call.search_results_json);
       const sources = rawSources
@@ -803,12 +980,21 @@ export function buildQuestionSummaries(args: {
         cited,
         linked,
         competitorsCited,
+        searchQueries,
         sources,
       });
     }
 
     const prevRate = prevRateByQuestion.get(promptText);
     const deltaPts = prevRate === undefined ? null : Math.round((brandRate - prevRate) * 100);
+    const searchQueries: SearchFanoutQuery[] = [...queryAgg.values()]
+      .sort((a, b) => b.count - a.count || a.query.localeCompare(b.query))
+      .slice(0, 8)
+      .map((entry) => ({
+        query: entry.query,
+        providers: [...entry.providers].sort(),
+        count: entry.count,
+      }));
 
     return {
       key: `q-${idx + 1}`,
@@ -822,6 +1008,7 @@ export function buildQuestionSummaries(args: {
       outcome,
       perProvider,
       samplesTotal,
+      searchQueries,
       samplesByProvider,
     };
   });
@@ -904,12 +1091,200 @@ export function discoverUntrackedBrands(args: {
     }));
 }
 
+function slugifyForPath(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function matchCompetitorForDomain(
+  domain: string,
+  competitorNames: string[],
+  competitorWebsites: string[],
+): string | null {
+  const reg = registrableDomain(domain);
+  for (let i = 0; i < competitorWebsites.length; i++) {
+    const h = normalizeHostname(competitorWebsites[i]);
+    if (h && registrableDomain(h) === reg && competitorNames[i]) {
+      return competitorNames[i]!;
+    }
+  }
+  const label = reg.split(".")[0] ?? "";
+  for (const name of competitorNames) {
+    const slug = slugifyBrand(name);
+    if (slug.length >= 4 && (label === slug || label.includes(slug))) {
+      return name;
+    }
+  }
+  return null;
+}
+
+/**
+ * Diff the latest run's citations against the previous run to produce Weekly
+ * Rival Notes: brand-new competitor pages cited by AI, new third-party
+ * listicles/reviews picking up rivals, and competitor share-rate movers.
+ * Pure computation — $0 extra LLM cost.
+ */
+export function computeRivalNotes(args: {
+  latestCalls: CallRow[];
+  latestCitations: CitationRow[];
+  latestPrompts: PromptRow[];
+  previousCalls?: CallRow[] | null;
+  previousCitations?: CitationRow[] | null;
+  previousPrompts?: PromptRow[] | null;
+  brandName: string;
+  brandWebsite?: string | null;
+  competitorNames: string[];
+  competitorWebsites?: string[];
+  maxPages?: number;
+}): RivalNotes {
+  if (!args.previousCalls || args.previousCalls.length === 0) {
+    return {
+      comparedToRun: false,
+      newCompetitorPages: [],
+      newThirdPartyGains: [],
+      competitorMovers: [],
+      summaryBullets: [],
+    };
+  }
+
+  const latestAnatomy = extractSourceAnatomy({
+    calls: args.latestCalls,
+    citations: args.latestCitations,
+    prompts: args.latestPrompts,
+    brandName: args.brandName,
+    brandWebsite: args.brandWebsite,
+    competitorNames: args.competitorNames,
+    competitorWebsites: args.competitorWebsites,
+    maxSources: 100,
+  });
+
+  const prevAnatomy = extractSourceAnatomy({
+    calls: args.previousCalls,
+    citations: args.previousCitations ?? [],
+    prompts: args.previousPrompts ?? [],
+    brandName: args.brandName,
+    brandWebsite: args.brandWebsite,
+    competitorNames: args.competitorNames,
+    competitorWebsites: args.competitorWebsites,
+    maxSources: 200,
+  });
+
+  const prevKeys = new Set(prevAnatomy.topSources.map((s) => s.key));
+  const prevUrls = new Set(prevAnatomy.topSources.map((s) => canonicalSourceUrl(s.url)));
+  const maxPages = args.maxPages ?? 5;
+  const competitorWebsites = args.competitorWebsites ?? [];
+
+  const newCompetitorPages: RivalPageGain[] = [];
+  const newThirdPartyGains: RivalThirdPartyGain[] = [];
+
+  for (const src of latestAnatomy.topSources) {
+    const existed = prevKeys.has(src.key) || prevUrls.has(canonicalSourceUrl(src.url));
+    if (existed) continue;
+
+    if (src.category === "competitor" && newCompetitorPages.length < maxPages) {
+      const comp =
+        src.competitorsPresent[0] ??
+        matchCompetitorForDomain(src.domain, args.competitorNames, competitorWebsites) ??
+        src.domain;
+      newCompetitorPages.push({
+        url: src.url,
+        domain: src.domain,
+        displayPath: src.displayPath,
+        title: src.title,
+        competitor: comp,
+        providers: src.providers,
+        answersCiting: src.answersCiting,
+        isComparisonPage: isComparisonPath(`${src.displayPath} ${src.title ?? ""}`),
+      });
+    } else if (
+      (src.category === "editorial" || src.category === "review" || src.category === "community") &&
+      src.status === "missing" &&
+      src.competitorsPresent.length > 0 &&
+      newThirdPartyGains.length < maxPages
+    ) {
+      newThirdPartyGains.push({
+        url: src.url,
+        domain: src.domain,
+        displayPath: src.displayPath,
+        title: src.title,
+        category: src.category,
+        competitorsPresent: src.competitorsPresent,
+        providers: src.providers,
+        answersCiting: src.answersCiting,
+      });
+    }
+  }
+
+  // Sort comparison pages to the top of newCompetitorPages
+  newCompetitorPages.sort(
+    (a, b) =>
+      Number(b.isComparisonPage) - Number(a.isComparisonPage) ||
+      b.answersCiting - a.answersCiting,
+  );
+
+  // Competitor rate movers across the two runs
+  const rateFor = (calls: CallRow[], citations: CitationRow[], compName: string): number => {
+    const ok = calls.filter((c) => c.error_code === null);
+    if (ok.length === 0) return 0;
+    const validKeys = new Set(ok.map((c) => `${c.run_id}|${c.prompt_id}|${c.sample_index}`));
+    const hitKeys = new Set<string>();
+    for (const cit of citations) {
+      if (cit.brand !== compName) continue;
+      const k = `${cit.run_id}|${cit.prompt_id}|${cit.sample_index}`;
+      if (validKeys.has(k)) hitKeys.add(k);
+    }
+    return hitKeys.size / ok.length;
+  };
+
+  const competitorMovers: CompetitorMover[] = args.competitorNames
+    .map((name) => {
+      const previousRate = rateFor(args.previousCalls!, args.previousCitations ?? [], name);
+      const latestRate = rateFor(args.latestCalls, args.latestCitations, name);
+      const deltaPts = Math.round((latestRate - previousRate) * 100);
+      return { name, previousRate, latestRate, deltaPts };
+    })
+    .filter((m) => Math.abs(m.deltaPts) >= 3)
+    .sort((a, b) => b.deltaPts - a.deltaPts);
+
+  const summaryBullets: string[] = [];
+  for (const page of newCompetitorPages.slice(0, 2)) {
+    const pathLabel = page.displayPath === "/" ? page.domain : `${page.domain}${page.displayPath}`;
+    const kindNote = page.isComparisonPage ? " comparison page" : " page";
+    summaryBullets.push(
+      `${page.competitor} gained a newly cited${kindNote} (${pathLabel}), picked up by ${page.providers.join(", ")} in ${page.answersCiting} answer${page.answersCiting === 1 ? "" : "s"}.`,
+    );
+  }
+  for (const third of newThirdPartyGains.slice(0, 2)) {
+    const pathLabel = third.displayPath === "/" ? third.domain : `${third.domain}${third.displayPath}`;
+    summaryBullets.push(
+      `New third-party source citing ${third.competitorsPresent.join(", ")} without ${args.brandName}: ${pathLabel} (${third.providers.join(", ")}).`,
+    );
+  }
+  if (competitorMovers[0] && competitorMovers[0].deltaPts > 0) {
+    const m = competitorMovers[0];
+    summaryBullets.push(
+      `${m.name} rose +${m.deltaPts} pts since last run (${Math.round(m.previousRate * 100)}% -> ${Math.round(m.latestRate * 100)}%).`,
+    );
+  }
+
+  return {
+    comparedToRun: true,
+    newCompetitorPages,
+    newThirdPartyGains,
+    competitorMovers,
+    summaryBullets: summaryBullets.slice(0, 4),
+  };
+}
+
 export function buildActionPlan(args: {
   questions: QuestionSummary[];
   sourceAnatomy: SourceAnatomy;
   brandName: string;
   brandWebsite?: string | null;
   crawlFindings?: CrawlFindingBrief[];
+  rivalNotes?: RivalNotes | null;
   maxActions?: number;
 }): ActionItem[] {
   const actions: ActionItem[] = [];
@@ -1027,8 +1402,76 @@ export function buildActionPlan(args: {
     });
   }
 
+  // 4b. Concrete /vs/ comparison page gap action when rivals win comparison/alternatives
+  //     prompts or have a /vs/ comparison page cited while our site does not.
+  const ownHasComparisonCited = args.sourceAnatomy.topSources.some(
+    (s) => s.category === "own" && isComparisonPath(`${s.displayPath} ${s.title ?? ""}`),
+  );
+  const compComparisonSources = args.sourceAnatomy.topSources.filter(
+    (s) => s.category === "competitor" && isComparisonPath(`${s.displayPath} ${s.title ?? ""}`),
+  );
+  const compComparisonQuestions = args.questions.filter(
+    (q) =>
+      (q.intent === "Comparison" || q.intent === "Alternatives") &&
+      q.outcome === "losing" &&
+      q.leader !== null,
+  );
+  const coveredQuestionKeys = new Set<string>();
+
+  if (!ownHasComparisonCited && actions.length < maxActions) {
+    const topCompQ = compComparisonQuestions[0];
+    const topCompSrc = compComparisonSources[0];
+    const rivalName =
+      topCompQ?.leader?.name ??
+      topCompSrc?.competitorsPresent[0] ??
+      args.rivalNotes?.newCompetitorPages.find((p) => p.isComparisonPage)?.competitor ??
+      null;
+
+    if (rivalName) {
+      const vsSlug = slugifyForPath(rivalName);
+      const targetUrl = `${site}/vs/${vsSlug}`;
+      const rivalQuestions = compComparisonQuestions.filter((q) => q.leader?.name === rivalName);
+      for (const q of rivalQuestions) coveredQuestionKeys.add(q.key);
+      const fanoutList = [
+        ...new Set(rivalQuestions.flatMap((q) => q.searchQueries.map((sq) => sq.query))),
+      ].slice(0, 4);
+      const gapPts = topCompQ ? Math.round(topCompQ.gapScore * 100) : null;
+      const citedUrls = compComparisonSources
+        .filter((s) => s.competitorsPresent.includes(rivalName) || s.domain.includes(slugifyBrand(rivalName)))
+        .map((s) => s.url)
+        .slice(0, 3);
+
+      actions.push({
+        key: `onsite-vs:${vsSlug}`,
+        priority: actions.length + 1,
+        bucket: "On-Site",
+        impact: gapPts !== null
+          ? `Closes ${gapPts}-pt comparison gap vs ${rivalName}`
+          : `Counters ${rivalName}'s cited comparison page`,
+        title: `Publish a dedicated ${targetUrl} comparison page (${args.brandName} vs ${rivalName})`,
+        summary: topCompSrc
+          ? `AI engines are already citing ${topCompSrc.domain}${topCompSrc.displayPath} (${topCompSrc.answersCiting}/${topCompSrc.totalAnswers} answers) while ${site} has no cited /vs/ page for ${rivalName}.`
+          : `${rivalName} leads on ${rivalQuestions.length || 1} high-intent comparison/alternatives question${rivalQuestions.length === 1 ? "" : "s"} (${Math.round((topCompQ?.brandRate ?? 0) * 100)}% vs ${Math.round((topCompQ?.leader?.rate ?? 0) * 100)}%) and ${site} has no cited comparison page.`,
+        evidence: [
+          rivalQuestions.length > 0
+            ? `Questions to answer: ${rivalQuestions.slice(0, 2).map((q) => `"${q.promptText}"`).join(" · ")}`
+            : null,
+          topCompSrc ? `Competitor page cited: ${topCompSrc.domain}${topCompSrc.displayPath}` : null,
+          fanoutList.length > 0 ? `Live AI search queries: ${fanoutList.join(" · ")}` : null,
+        ]
+          .filter(Boolean)
+          .join(" | "),
+        urls: citedUrls,
+        outreach: null,
+        agentPrompt: `Create a server-rendered comparison page at https://${targetUrl} comparing ${args.brandName} vs ${rivalName}. Requirements: (1) H1 "${args.brandName} vs ${rivalName}: honest side-by-side comparison", (2) direct 2-sentence summary in the opening paragraph stating who should pick ${args.brandName} and who should pick ${rivalName}, (3) scannable HTML feature & pricing comparison table with dated 2026 facts, (4) FAQPage JSON-LD answering: ${rivalQuestions.slice(0, 3).map((q) => `"${q.promptText}"`).join(", ") || `"Is ${args.brandName} better than ${rivalName}?"`}${fanoutList.length > 0 ? `, (5) naturally cover the exact search terms AI engines ran: ${fanoutList.join(", ")}` : ""}, and link it from your footer and pricing/features navigation so crawlers reach it in <=2 clicks.`,
+      });
+    }
+  }
+
   // 5. Top losing buyer questions -> concrete on-site decision/comparison pages (deduplicated by question!)
-  const losingQuestions = args.questions.filter((q) => q.outcome === "losing");
+  const losingQuestions = args.questions.filter(
+    (q) => q.outcome === "losing" && !coveredQuestionKeys.has(q.key),
+  );
   for (const q of losingQuestions) {
     if (actions.length >= maxActions) break;
     const leader = q.leader;
@@ -1041,6 +1484,7 @@ export function buildActionPlan(args: {
     const missingProviders = Object.entries(q.perProvider)
       .filter(([, r]) => r === 0)
       .map(([p]) => p);
+    const fanoutTerms = q.searchQueries.slice(0, 4).map((sq) => sq.query);
 
     actions.push({
       key: `onsite:${q.promptText.toLowerCase().slice(0, 60)}`,
@@ -1051,10 +1495,10 @@ export function buildActionPlan(args: {
         ? `Publish a server-rendered ${args.brandName} vs ${leader.name} comparison page on ${site}`
         : `Ship a dedicated decision page on ${site} answering "${q.promptText.length > 60 ? q.promptText.slice(0, 57) + "…" : q.promptText}"`,
       summary: `${leader ? `${leader.name} leads at ${Math.round(leader.rate * 100)}%` : "Competitors lead"} while ${args.brandName} appears in ${Math.round(q.brandRate * 100)}% of samples${missingProviders.length ? ` (0% on ${missingProviders.join(", ")})` : ""}.${topSource ? ` AI engines specifically retrieved ${topSource.domain} on this question.` : ""}`,
-      evidence: `Buyer question (${q.intent}): "${q.promptText}" · ${q.samplesTotal} samples across ${Object.keys(q.perProvider).length} providers.`,
+      evidence: `Buyer question (${q.intent}): "${q.promptText}" · ${q.samplesTotal} samples across ${Object.keys(q.perProvider).length} providers.${fanoutTerms.length > 0 ? ` AI searched: ${fanoutTerms.join(" · ")}.` : ""}`,
       urls: topSource ? [topSource.url] : [],
       outreach: null,
-      agentPrompt: `Create or update a server-rendered decision page on ${site} directly answering the buyer question "${q.promptText}". Requirements: (1) direct 2-sentence answer in the opening paragraph, (2) scannable HTML comparison table against ${leader?.name ?? "category alternatives"} covering pricing, setup, compliance, and core criteria, (3) dated first-party evidence & FAQPage JSON-LD, (4) linked within 2 clicks from the homepage.`,
+      agentPrompt: `Create or update a server-rendered decision page on ${site} directly answering the buyer question "${q.promptText}". Requirements: (1) direct 2-sentence answer in the opening paragraph, (2) scannable HTML comparison table against ${leader?.name ?? "category alternatives"} covering pricing, setup, compliance, and core criteria, (3) dated first-party evidence & FAQPage JSON-LD, (4) linked within 2 clicks from the homepage.${fanoutTerms.length > 0 ? ` Live search terms AI engines ran for this question: ${fanoutTerms.join(", ")}.` : ""}`,
     });
   }
 

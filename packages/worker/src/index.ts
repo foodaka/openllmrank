@@ -17,6 +17,7 @@ import { db, closeDb } from "./db";
 import { claimJob, markCompleted, markFailed, type Job } from "./queue";
 import { runCliJob, killActiveSubprocess } from "./cli-runner";
 import { writeRunToPostgres } from "./result-writer";
+import { verifyTopRunSources } from "./source-verifier";
 import { startRefunderLoop } from "./refunder";
 import { startEmailRetryLoop } from "./email-retry";
 import { startCrawlLoop } from "./crawl-loop";
@@ -92,8 +93,9 @@ async function processOneJob(job: Job): Promise<void> {
   }
 
   // 2. Read the CLI's sqlite output, bulk-insert into Postgres.
+  let runIdPg: string | null = null;
   try {
-    await writeRunToPostgres(sql, {
+    const written = await writeRunToPostgres(sql, {
       sqlite_path: result.sqlite_path,
       job_id: job.id,
       user_id: job.user_id,
@@ -102,6 +104,7 @@ async function processOneJob(job: Job): Promise<void> {
       brand_name: job.config_jsonb.brand.name,
       competitor_names: job.config_jsonb.competitors.map((competitor) => competitor.name),
     });
+    runIdPg = written.run_id_pg;
   } catch (e) {
     result.cleanup();
     const msg = (e as Error).message;
@@ -149,6 +152,26 @@ async function processOneJob(job: Job): Promise<void> {
     await retryLater(job);
     activeJobId = null;
     return;
+  }
+
+  // 3b. Best-effort SSRF-guarded verification of top cited third-party pages ($0 API cost).
+  if (runIdPg) {
+    try {
+      const checked = await verifyTopRunSources(sql, {
+        run_id_pg: runIdPg,
+        user_id: job.user_id,
+        brand_id: job.brand_id,
+        brand: job.config_jsonb.brand,
+        competitors: job.config_jsonb.competitors,
+      });
+      if (checked > 0) {
+        console.log(`[worker] job=${job.id} verified ${checked} third-party source pages`);
+      }
+    } catch (e) {
+      console.warn(
+        `[worker] job=${job.id} source verification skipped: ${(e as Error).message}`,
+      );
+    }
   }
 
   // 4. Cleanup tmpdir and mark complete. email_status='pending' tells the

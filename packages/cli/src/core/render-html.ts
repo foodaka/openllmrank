@@ -6,10 +6,12 @@ import {
   computeHeadlineMetrics,
   discoverUntrackedBrands,
   extractSourceAnatomy,
+  parseSearchQueries,
   parseSearchResults,
   resolveSourceDomain,
   type CrawlFindingBrief,
   type SourceAnatomy,
+  type SourcePageCheck,
 } from "./insights";
 
 export type HtmlReportArgs = {
@@ -30,6 +32,7 @@ export type HtmlReportArgs = {
   expected_calls?: number;
   failed_calls?: number;
   crawl_findings?: CrawlFindingBrief[];
+  source_checks?: SourcePageCheck[];
 };
 
 type HistoryPoint = {
@@ -107,6 +110,7 @@ export function renderHtmlReport(args: HtmlReportArgs): string {
     brandName: args.brand_name,
     brandWebsite: args.brand_website,
     competitorNames: args.competitor_names,
+    sourceChecks: args.source_checks,
   });
   const questionSummaries = buildQuestionSummaries({
     calls: args.calls,
@@ -270,6 +274,7 @@ function renderGapTable(rows: GapRow[], args: HtmlReportArgs, empty: string): st
       const best = g.competitors[0];
       const recentCall = findRecentCall(args.calls, args.rates, g);
       const response = recentCall?.response_text ?? null;
+      const callQueries = recentCall ? renderCallSearchQueries(recentCall.search_queries_json) : "";
       const callSources = recentCall ? renderCallSources(recentCall.search_results_json) : "";
       const width = Math.min(100, Math.abs(g.gap_score) * 100);
       const points = Math.round(Math.abs(g.gap_score) * 100);
@@ -277,7 +282,7 @@ function renderGapTable(rows: GapRow[], args: HtmlReportArgs, empty: string): st
       const explanation = g.gap_score === 0 ? (g.brand_rate > 0 ? "Your citation rate matches the top tracked competitor." : "Neither your brand nor a tracked competitor was detected.") : `${formatPercent(Math.max(g.brand_rate, best?.rate ?? 0))} minus ${formatPercent(Math.min(g.brand_rate, best?.rate ?? 0))}. Difference in percentage points, calculated before rounding.`;
       const metrics = `<span class="evidence-question"><span class="provider">${escapeHtml(providerLabel(g.provider))}</span><span class="question-text">${escapeHtml(g.prompt_text)}</span><span class="evidence-toggle">${response ? '<span class="when-closed">Read AI response</span><span class="when-open">Hide AI response</span><span class="disclosure-arrow" aria-hidden="true">↓</span>' : 'No response available'}</span></span><span class="evidence-metric"><span class="metric-label">Your citation rate</span><strong class="rate">${formatPercent(g.brand_rate)}</strong></span><span class="evidence-metric"><span class="metric-label">Top competitor</span><span>${best ? escapeHtml(best.name) : "—"}</span>${best ? `<strong class="rate competitor-rate">${formatPercent(best.rate)}</strong>` : ""}</span><span class="evidence-metric"><span class="metric-label">Comparison</span><strong class="rate" style="font-size:14px" title="${escapeHtml(explanation)}">${comparison}</strong>${g.gap_score !== 0 ? `<span class="bar" aria-hidden="true"><span style="width:${round(width)}%;background:${gapColor(g.gap_score)}"></span></span>` : ""}</span>`;
       if (!response) return `<div class="evidence-row evidence-summary" data-provider="${escapeHtml(g.provider)}">${metrics}</div>`;
-      return `<details class="evidence-row" data-provider="${escapeHtml(g.provider)}"><summary class="evidence-summary">${metrics}</summary><div class="evidence-body"><div class="response-meta"><span class="kicker">Most recent response · ${escapeHtml(providerLabel(g.provider))}</span><span class="response-legend"><span class="mark-brand">${escapeHtml(args.brand_name)}</span>${best ? `<span class="mark-competitor">${escapeHtml(best.name)}</span>` : ""}</span></div><div class="response">${renderResponseHtml(response, args.brand_name, best?.name)}</div>${callSources}<p class="response-note">One response is shown. Citation rates above include all successful samples in this reporting window.</p></div></details>`;
+      return `<details class="evidence-row" data-provider="${escapeHtml(g.provider)}"><summary class="evidence-summary">${metrics}</summary><div class="evidence-body"><div class="response-meta"><span class="kicker">Most recent response · ${escapeHtml(providerLabel(g.provider))}</span><span class="response-legend"><span class="mark-brand">${escapeHtml(args.brand_name)}</span>${best ? `<span class="mark-competitor">${escapeHtml(best.name)}</span>` : ""}</span></div>${callQueries}<div class="response">${renderResponseHtml(response, args.brand_name, best?.name)}</div>${callSources}<p class="response-note">One response is shown. Citation rates above include all successful samples in this reporting window.</p></div></details>`;
     }).join("")}<p class="evidence-empty" data-evidence-empty hidden>No matching questions. Try a different search or choose all providers.</p></div>`;
 }
 
@@ -341,12 +346,34 @@ function renderSourceAnatomy(anatomy: SourceAnatomy, brandName: string): string 
   const bar = `<div class="source-mix" role="img" aria-label="Retrieved source mix">${segments.map((s) => shares[s.key] > 0 ? `<span style="width:${round(shares[s.key] * 100)}%;background:${s.color}" title="${s.label}: ${formatPercent(shares[s.key])}"></span>` : "").join("")}</div>`;
   const legend = `<div class="source-legend">${segments.map((s) => `<span><span class="chart-key" style="margin-left:0;background:${s.color}"></span>${s.label} <strong>${formatPercent(shares[s.key])}</strong></span>`).join("")}</div>`;
   const rows = anatomy.topSources.slice(0, 10).map((s) => {
+    const vState = s.verification?.state;
     const statusCls = s.status === "missing" ? "tag-loss" : s.status === "own" || s.status === "present" ? "tag-win" : "tag-warn";
-    const statusLabel = s.status === "missing" ? `Not detected (${brandName})` : s.status === "own" ? "Your site" : s.status === "competitor" ? "Competitor site" : "Detected";
+    const statusLabel =
+      s.status === "own"
+        ? "Your site"
+        : s.status === "competitor"
+          ? "Competitor site"
+          : vState === "verified_present"
+            ? "Verified on page ✓"
+            : vState === "verified_absent"
+              ? `Confirmed missing (${brandName})`
+              : s.status === "missing"
+                ? `Not in metadata (${brandName})`
+                : "Detected";
     const comps = s.competitorsPresent.length > 0 ? s.competitorsPresent.join(", ") : "—";
     return `<tr><td><a href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer"><strong>${escapeHtml(s.domain)}</strong></a><div class="muted" style="font-size:13px">${escapeHtml(s.displayPath)}</div></td><td class="rate">${s.answersCiting} / ${s.totalAnswers}</td><td>${escapeHtml(comps)}</td><td><span class="tag ${statusCls}">${escapeHtml(statusLabel)}</span></td></tr>`;
   }).join("");
   return `<p class="section-intro">Across ${anatomy.totalUrls} retrieved web citations (${anatomy.uniqueDomains} unique domains), ${formatPercent(anatomy.thirdPartyShare)} were third-party sites rather than vendor domains. Focus outreach on high-frequency pages where competitors appear and ${escapeHtml(brandName)} is missing.</p>${bar}${legend}<table><thead><tr><th>Cited page</th><th>Answers</th><th>Competitors</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function renderCallSearchQueries(searchQueriesJson?: string): string {
+  const queries = parseSearchQueries(searchQueriesJson);
+  if (queries.length === 0) return "";
+  const pills = queries
+    .slice(0, 6)
+    .map((q) => `<span class="tag" style="margin:2px 4px 2px 0">&ldquo;${escapeHtml(q)}&rdquo;</span>`)
+    .join("");
+  return `<div class="call-sources" style="margin-bottom:12px"><span class="kicker">What AI searched for (${queries.length})</span><div style="margin-top:6px">${pills}</div></div>`;
 }
 
 function renderCallSources(searchResultsJson: string): string {

@@ -179,6 +179,37 @@ function extractUsage(response: unknown): { input: number; output: number } {
   };
 }
 
+function extractSearchQueries(response: unknown): string[] {
+  const output = (response as { output?: unknown[] }).output;
+  if (!Array.isArray(output)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (raw: unknown) => {
+    if (typeof raw !== "string") return;
+    const q = raw.trim();
+    if (!q) return;
+    const key = q.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(q);
+  };
+  for (const item of output) {
+    if (typeof item !== "object" || item === null) continue;
+    const i = item as {
+      type?: string;
+      query?: unknown;
+      action?: { query?: unknown; queries?: unknown };
+    };
+    if (i.type !== "web_search_call") continue;
+    add(i.action?.query);
+    if (Array.isArray(i.action?.queries)) {
+      for (const q of i.action.queries) add(q);
+    }
+    add(i.query);
+  }
+  return out;
+}
+
 function countSearchCalls(response: unknown): number {
   const output = (response as { output?: unknown[] }).output;
   if (!Array.isArray(output)) return 0;
@@ -223,10 +254,12 @@ export class OpenAIProvider implements Provider {
       const latency_ms = Date.now() - start;
       const response_text = extractText(response);
       const search_results = extractSearchResults(response);
+      const search_queries = extractSearchQueries(response);
       const usage = extractUsage(response);
       return {
         response_text,
         search_results,
+        search_queries,
         tokens_in: usage.input,
         tokens_out: usage.output,
         cost_usd: estimateCost(

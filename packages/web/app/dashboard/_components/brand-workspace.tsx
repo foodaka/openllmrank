@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { describeFinding } from "@openllmrank/crawl/describe";
 import type {
   ActionBucket,
@@ -122,6 +123,7 @@ export function BrandWorkspace(props: {
   footerControlsSlot: ReactNode;
 }) {
   const { workspace } = props;
+  const router = useRouter();
   const [tab, setTab] = useState<TabId>("overview");
 
   // Annotations state
@@ -142,8 +144,10 @@ export function BrandWorkspace(props: {
   const [untrackedBusy, setUntrackedBusy] = useState<string | null>(null);
   const [untrackedError, setUntrackedError] = useState<string | null>(null);
 
-  // Sources filter
+  // Sources filter & active verification
   const [sourceFilter, setSourceFilter] = useState<"all" | "missing" | SourceCategory>("all");
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const [verifyMsg, setVerifyMsg] = useState<string | null>(null);
 
   // Questions filter & per-question provider/sample selection
   const [intentFilter, setIntentFilter] = useState<"all" | PromptIntent>("all");
@@ -259,6 +263,37 @@ export function BrandWorkspace(props: {
       setUntrackedError("Network error adding competitor.");
     } finally {
       setUntrackedBusy(null);
+    }
+  }
+
+  async function handleVerifySources() {
+    if (verifyBusy) return;
+    setVerifyBusy(true);
+    setVerifyMsg(null);
+    try {
+      const res = await fetch(`/api/brands/${props.brandId}/verify-sources`, { method: "POST" });
+      const body = (await res.json()) as {
+        ok?: boolean;
+        checked?: number;
+        verifiedPresent?: number;
+        verifiedAbsent?: number;
+        unverifiable?: number;
+        error?: string;
+      };
+      if (!res.ok || !body.ok) {
+        setVerifyMsg(body.error ?? "Could not verify third-party pages.");
+      } else if (!body.checked) {
+        setVerifyMsg("No fetchable third-party page URLs found in this run.");
+      } else {
+        setVerifyMsg(
+          `Verified ${body.checked} pages: ${body.verifiedPresent ?? 0} already mention ${props.brandName}, ${body.verifiedAbsent ?? 0} confirmed missing, ${body.unverifiable ?? 0} blocked/unreadable.`,
+        );
+        router.refresh();
+      }
+    } catch {
+      setVerifyMsg("Network error verifying source pages.");
+    } finally {
+      setVerifyBusy(false);
     }
   }
 
@@ -432,6 +467,80 @@ export function BrandWorkspace(props: {
           </div>
 
           {props.trendSlot}
+
+          {/* Weekly Rival Notes — Citation Diffs since previous run */}
+          {workspace.rivalNotes.comparedToRun &&
+            (workspace.rivalNotes.newCompetitorPages.length > 0 ||
+              workspace.rivalNotes.newThirdPartyGains.length > 0 ||
+              workspace.rivalNotes.competitorMovers.length > 0) && (
+              <div className="ws-rival-notes" aria-label="Rival notes since last run">
+                <div className="section-head">
+                  <span className="kicker" style={{ color: "var(--accent-2)" }}>
+                    Rival notes · Since last run
+                  </span>
+                  <span className="brand-meta">
+                    {workspace.rivalNotes.newCompetitorPages.length} new rival page
+                    {workspace.rivalNotes.newCompetitorPages.length === 1 ? "" : "s"} ·{" "}
+                    {workspace.rivalNotes.newThirdPartyGains.length} new 3rd-party gain
+                    {workspace.rivalNotes.newThirdPartyGains.length === 1 ? "" : "s"}
+                  </span>
+                </div>
+
+                {workspace.rivalNotes.competitorMovers.length > 0 && (
+                  <div className="ws-rival-movers">
+                    {workspace.rivalNotes.competitorMovers.map((m) => (
+                      <span
+                        key={m.name}
+                        className={`ws-tag ${m.deltaPts > 0 ? "ws-tag-loss" : "ws-tag-win"}`}
+                      >
+                        {m.name} {m.deltaPts > 0 ? `+${m.deltaPts}` : m.deltaPts} pts (
+                        {pct(m.previousRate)} → {pct(m.latestRate)})
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <ul className="ws-rival-list">
+                  {workspace.rivalNotes.newCompetitorPages.map((page) => (
+                    <li key={page.url} className="ws-rival-item">
+                      <div>
+                        <strong>{page.competitor}</strong>{" "}
+                        {page.isComparisonPage && (
+                          <span className="ws-tag ws-tag-warn" style={{ marginRight: 6 }}>
+                            /vs/ comparison
+                          </span>
+                        )}
+                        <a href={page.url} target="_blank" rel="noopener noreferrer">
+                          {page.domain}
+                          {page.displayPath === "/" ? "" : page.displayPath} ↗
+                        </a>
+                      </div>
+                      <span className="muted ws-small">
+                        Newly cited by {page.providers.map((p) => PROVIDER_LABELS[p] ?? p).join(", ")} (
+                        {page.answersCiting} answer{page.answersCiting === 1 ? "" : "s"})
+                      </span>
+                    </li>
+                  ))}
+                  {workspace.rivalNotes.newThirdPartyGains.map((src) => (
+                    <li key={src.url} className="ws-rival-item">
+                      <div>
+                        <span className="ws-tag ws-tag-muted" style={{ marginRight: 6 }}>
+                          {SOURCE_CATEGORY_LABELS[src.category]}
+                        </span>
+                        <a href={src.url} target="_blank" rel="noopener noreferrer">
+                          {src.domain}
+                          {src.displayPath === "/" ? "" : src.displayPath} ↗
+                        </a>
+                      </div>
+                      <span className="muted ws-small">
+                        Cites {src.competitorsPresent.join(", ")} without {props.brandName} ·{" "}
+                        {src.providers.map((p) => PROVIDER_LABELS[p] ?? p).join(", ")}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
           {/* Action / Change Annotations Timeline */}
           <div className="ws-annotations">
@@ -646,6 +755,38 @@ export function BrandWorkspace(props: {
                 )}
               </div>
 
+              <div className="ws-verify-bar">
+                <div className="ws-small muted">
+                  {workspace.verifiedSourcesCount > 0 ? (
+                    <>
+                      <strong>{workspace.verifiedSourcesCount}</strong> top third-party page
+                      {workspace.verifiedSourcesCount === 1 ? "" : "s"} actively verified against live HTML.
+                    </>
+                  ) : (
+                    <>
+                      Presence is inferred from citation metadata until pages are fetched. Verify top pages to confirm whether {props.brandName} appears in the article body.
+                    </>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="ws-btn-secondary"
+                  disabled={verifyBusy}
+                  onClick={handleVerifySources}
+                >
+                  {verifyBusy
+                    ? "Scanning live pages…"
+                    : workspace.verifiedSourcesCount > 0
+                      ? "Re-verify top pages"
+                      : "Verify top 3rd-party pages"}
+                </button>
+              </div>
+              {verifyMsg && (
+                <p className="ws-small" style={{ marginBottom: 14, color: "var(--accent)" }}>
+                  {verifyMsg}
+                </p>
+              )}
+
               <div className="ws-filters">
                 {(
                   [
@@ -675,6 +816,7 @@ export function BrandWorkspace(props: {
               ) : (
                 <div className="ws-list">
                   {filteredSources.map((src) => {
+                    const vState = src.verification?.state;
                     const badgeCls =
                       src.status === "missing"
                         ? "ws-tag-loss"
@@ -682,13 +824,19 @@ export function BrandWorkspace(props: {
                           ? "ws-tag-win"
                           : "ws-tag-warn";
                     const statusLabel =
-                      src.status === "missing"
-                        ? "Not detected"
-                        : src.status === "own"
-                          ? "Your site"
-                          : src.status === "competitor"
-                            ? "Competitor site"
-                            : "Present";
+                      src.status === "own"
+                        ? "Your site"
+                        : src.status === "competitor"
+                          ? "Competitor site"
+                          : vState === "verified_present"
+                            ? "Verified on page ✓"
+                            : vState === "verified_absent"
+                              ? "Confirmed missing"
+                              : vState === "unverifiable"
+                                ? "Not in metadata · Blocked"
+                                : src.status === "present"
+                                  ? "Present"
+                                  : "Not in metadata";
                     return (
                       <details key={src.key} className="ws-source-row">
                         <summary className="ws-source-head">
@@ -715,6 +863,21 @@ export function BrandWorkspace(props: {
                           </div>
                         </summary>
                         <div className="ws-source-detail">
+                          {src.verification && (
+                            <p>
+                              <strong>Live page check:</strong>{" "}
+                              {vState === "verified_present"
+                                ? `Confirmed ${props.brandName} appears in the fetched page body (HTTP ${src.verification.httpStatus ?? 200}).`
+                                : vState === "verified_absent"
+                                  ? `Fetched page body (HTTP ${src.verification.httpStatus ?? 200}) — ${props.brandName} does not appear anywhere on the page.`
+                                  : `Could not read page body (${src.verification.errorReason ?? "blocked"}).`}
+                            </p>
+                          )}
+                          {src.verification?.excerpt && (
+                            <blockquote className="ws-excerpt">
+                              {src.verification.excerpt}
+                            </blockquote>
+                          )}
                           <p>
                             <strong>Engines reading this page:</strong>{" "}
                             {src.providers.map((p) => PROVIDER_LABELS[p] ?? p).join(" · ")}
@@ -795,7 +958,13 @@ export function BrandWorkspace(props: {
                       <div>
                         <span className="ws-tag ws-tag-accent">{q.intent}</span>
                         <span className="ws-q-text">{q.promptText}</span>
-                        <span className="ws-q-hint">Inspect samples &amp; retrieved sources ↓</span>
+                        <span className="ws-q-hint">
+                          Inspect samples &amp; retrieved sources
+                          {q.searchQueries.length > 0
+                            ? ` · ${q.searchQueries.length} live search quer${q.searchQueries.length === 1 ? "y" : "ies"}`
+                            : ""}{" "}
+                          ↓
+                        </span>
                       </div>
                       <div className="ws-engine-strip">
                         {Object.entries(q.perProvider)
@@ -865,6 +1034,24 @@ export function BrandWorkspace(props: {
                               ))}
                             </div>
                           </div>
+
+                          {q.searchQueries.length > 0 && (
+                            <div className="ws-fanout-bar">
+                              <span className="kicker" style={{ marginRight: 6 }}>
+                                What AI searched for
+                              </span>
+                              <div className="ws-fanout-pills">
+                                {q.searchQueries.map((sq) => (
+                                  <span key={sq.query} className="ws-fanout-pill">
+                                    &ldquo;{sq.query}&rdquo;{" "}
+                                    <span className="muted">
+                                      ({sq.providers.map((p) => PROVIDER_SHORT[p] ?? p).join(", ")})
+                                    </span>
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
 
                           <div className="ws-evidence-grid">
                             <div>

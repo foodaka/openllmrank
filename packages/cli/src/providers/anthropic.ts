@@ -138,6 +138,26 @@ function extractSearchResults(response: unknown): GroundedSource[] {
   return out;
 }
 
+function extractSearchQueries(response: unknown): string[] {
+  const r = response as { content?: unknown[] };
+  if (!Array.isArray(r.content)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const block of r.content) {
+    if (typeof block !== "object" || block === null) continue;
+    const b = block as { type?: string; name?: string; input?: { query?: unknown } };
+    if (b.type === "server_tool_use" && b.name === "web_search" && typeof b.input?.query === "string") {
+      const q = b.input.query.trim();
+      if (!q) continue;
+      const key = q.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(q);
+    }
+  }
+  return out;
+}
+
 function extractUsage(response: unknown): { input: number; output: number } {
   const u = (response as { usage?: { input_tokens?: number; output_tokens?: number } }).usage;
   return {
@@ -190,10 +210,12 @@ export class AnthropicProvider implements Provider {
       const latency_ms = Date.now() - start;
       const response_text = extractText(response);
       const search_results = extractSearchResults(response);
+      const search_queries = extractSearchQueries(response);
       const usage = extractUsage(response);
       return {
         response_text,
         search_results,
+        search_queries,
         tokens_in: usage.input,
         tokens_out: usage.output,
         cost_usd: estimateCost(args.model, usage.input, usage.output),

@@ -465,6 +465,29 @@ const prompts: PromptRow[] = [];
 const calls: CallRow[] = [];
 const citations: CitationRow[] = [];
 
+const sampleSearchQueriesByQuestion: Record<number, Record<string, string[]>> = {
+  0: {
+    openai: ["best privacy friendly product analytics b2b saas 2026", "gdpr product analytics funnels eu hosting"],
+    google: ["privacy friendly product analytics b2b saas", "eu hosted product analytics tools"],
+    anthropic: ["best privacy-friendly product analytics B2B SaaS 2026"],
+  },
+  1: {
+    openai: ["posthog vs plausible pricing features 2026", "plausible vs posthog lean saas"],
+    google: ["posthog vs plausible comparison", "posthog vs plausible lean startup"],
+    anthropic: ["PostHog vs Plausible comparison 2026"],
+  },
+  2: {
+    openai: ["gdpr compliant google analytics 4 alternatives 2026"],
+    google: ["best gdpr compliant ga4 alternatives", "cookie free analytics europe"],
+    anthropic: ["GDPR compliant GA4 alternatives"],
+  },
+  3: {
+    openai: ["lightweight analytics custom events no cookies 2026"],
+    google: ["cookie free web analytics custom events"],
+    anthropic: ["lightweight cookie-free analytics custom events"],
+  },
+};
+
 let callCounter = 0;
 for (let qIdx = 0; qIdx < questionList.length; qIdx++) {
   const promptText = questionList[qIdx]!;
@@ -490,6 +513,7 @@ for (let qIdx = 0; qIdx < questionList.length; qIdx++) {
         ts: new Date(Date.parse("2026-10-12T09:00:00.000Z") + callCounter * 12_000).toISOString(),
         response_text: spec.text,
         search_results_json: JSON.stringify(spec.sources),
+        search_queries_json: JSON.stringify(sampleSearchQueriesByQuestion[qIdx]?.[provider] ?? []),
         latency_ms: 850 + (callCounter % 5) * 140,
         tokens_in: 140,
         tokens_out: 220,
@@ -536,6 +560,35 @@ const html = renderHtmlReport({
   runs,
   prompts,
   configured_models: providers.map(([provider, model]) => ({ provider, model })),
+  source_checks: [
+    {
+      sourceUrl: "https://www.g2.com/categories/product-analytics",
+      domain: "g2.com",
+      httpStatus: 200,
+      brandMentioned: false,
+      competitorsMentioned: ["PostHog", "Matomo"],
+      excerpt: "Top rated Product Analytics tools include PostHog, Amplitude, Mixpanel, and Matomo.",
+      errorReason: null,
+    },
+    {
+      sourceUrl: "https://thedigitalprojectmanager.com/tools/best-privacy-analytics-software/",
+      domain: "thedigitalprojectmanager.com",
+      httpStatus: 200,
+      brandMentioned: true,
+      competitorsMentioned: ["PostHog", "Fathom", "Matomo"],
+      excerpt: "…Plausible Analytics is a lightweight, open-source EU-hosted web analytics tool with no cookies…",
+      errorReason: null,
+    },
+    {
+      sourceUrl: "https://www.pcmag.com/picks/the-best-web-and-product-analytics-tools",
+      domain: "pcmag.com",
+      httpStatus: 200,
+      brandMentioned: false,
+      competitorsMentioned: ["PostHog", "Matomo"],
+      excerpt: "…PostHog stands out for developer-focused product analytics and session replay…",
+      errorReason: null,
+    },
+  ],
   expected_calls: calls.length,
   failed_calls: 0,
   since_iso: "2026-10-12T09:00:00.000Z",

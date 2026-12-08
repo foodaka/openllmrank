@@ -41,6 +41,8 @@ export type GroundedSource = {
 export type ProviderResult = {
   response_text: string;
   search_results: GroundedSource[];
+  /** Live web search queries the provider executed to ground this answer, if exposed by its API. */
+  search_queries?: string[];
   tokens_in: number;
   tokens_out: number;
   cost_usd: number;
@@ -75,6 +77,7 @@ export type CallRecord = {
   ts: string;
   response_text: string;
   search_results_json: string;
+  search_queries_json?: string;
   latency_ms: number;
   tokens_in: number;
   tokens_out: number;

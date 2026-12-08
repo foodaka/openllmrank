@@ -107,6 +107,7 @@ export type ReportEmailDigest = {
   top_action_title: string | null;
   top_action_summary: string | null;
   top_missing_source: string | null;
+  rival_notes?: string[];
   dashboard_url?: string;
 };
 
@@ -163,6 +164,10 @@ export function renderReportReadyHtml(args: {
     d && d.top_action_title
       ? `<div class="callout"><span class="kicker">Highest-leverage next move</span><p style="margin:8px 0 6px"><strong>${escapeHtml(d.top_action_title)}</strong></p>${d.top_action_summary ? `<p class="muted" style="margin:0;font-size:15px">${escapeHtml(d.top_action_summary)}</p>` : ""}</div>`
       : "";
+  const rivalNotesBlock =
+    d && d.rival_notes && d.rival_notes.length > 0
+      ? `<div class="rival-box"><span class="kicker" style="color:#9f3a21">Rival notes since last run</span><ul style="margin:8px 0 0;padding-left:18px;font-size:15px;color:#241f19">${d.rival_notes.slice(0, 3).map((note) => `<li style="margin:4px 0">${escapeHtml(note)}</li>`).join("")}</ul></div>`
+      : "";
   const dashLink =
     d?.dashboard_url
       ? `<p><a href="${escapeHtml(d.dashboard_url)}" style="color:#376b5b;font-weight:600">Open interactive brand workspace &rarr;</a></p>`
@@ -181,6 +186,7 @@ p{font-size:16px;color:#241f19;margin:0 0 16px}
 .stats .label{display:block;font-size:12px;color:#756c60}
 .stats strong{font-family:"Fraunces",Georgia,serif;font-size:28px;font-weight:500;font-variant-numeric:tabular-nums}
 .callout{background:#f2eadc;border:1px solid #e3d8c6;border-radius:7px;padding:16px 18px;margin:18px 0 22px}
+.rival-box{background:#fbf4ec;border:1px solid #e6d1be;border-left:3px solid #b86b2b;border-radius:7px;padding:14px 18px;margin:16px 0 20px}
 .button{display:inline-block;background:#376b5b;color:#fbf8f0;text-decoration:none;border-radius:7px;padding:14px 22px;font-weight:700;margin:10px 0 14px}
 .url{word-break:break-all;font-size:13px;color:#756c60}
 hr{border:0;border-top:1px solid #e3d8c6;margin:32px 0}
@@ -191,6 +197,7 @@ hr{border:0;border-top:1px solid #e3d8c6;margin:32px 0}
 <h1>${copy.heading}</h1>
 ${metricsBlock}
 ${sourceNote}
+${rivalNotesBlock}
 ${actionBlock}
 <p>${copy.body}</p>
 <p><a class="button" href="${url}">${copy.button}</a></p>
@@ -214,6 +221,12 @@ export function renderReportReadyText(args: {
   ];
   if (d?.top_missing_source) {
     lines.push("", `Top third-party source to target: ${d.top_missing_source}`);
+  }
+  if (d?.rival_notes && d.rival_notes.length > 0) {
+    lines.push("", "Rival notes since last run:");
+    for (const note of d.rival_notes.slice(0, 3)) {
+      lines.push(`- ${note}`);
+    }
   }
   if (d?.top_action_title) {
     lines.push("", `Highest-leverage next move: ${d.top_action_title}`);

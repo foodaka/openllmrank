@@ -14,13 +14,16 @@ import {
   buildActionPlan,
   buildQuestionSummaries,
   computeHeadlineMetrics,
+  computeRivalNotes,
   discoverUntrackedBrands,
   extractSourceAnatomy,
   type ActionItem,
   type CrawlFindingBrief,
   type HeadlineMetrics,
   type QuestionSummary,
+  type RivalNotes,
   type SourceAnatomy,
+  type SourcePageCheck,
   type UntrackedBrand,
 } from "openllmrank/src/core/insights";
 import type { DashBrand, RunMetric } from "./dashboard-data";
@@ -55,6 +58,7 @@ export type BrandCrawlHealth = {
 export type BrandWorkspaceData = {
   headline: HeadlineMetrics;
   sourceAnatomy: SourceAnatomy;
+  rivalNotes: RivalNotes;
   questions: QuestionSummary[];
   untrackedBrands: UntrackedBrand[];
   actions: ActionItem[];
@@ -62,6 +66,7 @@ export type BrandWorkspaceData = {
   actionStates: ActionStateMap;
   crawlHealth: BrandCrawlHealth | null;
   trackedCompetitors: string[];
+  verifiedSourcesCount: number;
 };
 
 type PgCall = {
@@ -71,6 +76,7 @@ type PgCall = {
   ts: string;
   response_text: string;
   search_results_json: unknown;
+  search_queries_json?: unknown;
   latency_ms: number;
   tokens_in: number;
   tokens_out: number;
@@ -91,15 +97,28 @@ async function loadRunBundle(
 ): Promise<{ calls: CallRow[]; citations: CitationRow[]; prompts: PromptRow[] }> {
   const supabase = await userClient();
 
-  const { data: pgCalls, error: callsErr } = await supabase
+  // Gracefully fall back if migration 0017's search_queries_json column is not yet applied.
+  let pgCalls: PgCall[] | null = null;
+  const withFanout = await supabase
     .from("calls")
     .select(
-      "id,prompt_id,sample_index,ts,response_text,search_results_json,latency_ms,tokens_in,tokens_out,cost_usd,error_code,error_message",
+      "id,prompt_id,sample_index,ts,response_text,search_results_json,search_queries_json,latency_ms,tokens_in,tokens_out,cost_usd,error_code,error_message",
     )
     .eq("run_id", runId);
-  if (callsErr) throw new Error(`calls: ${callsErr.message}`);
+  if (!withFanout.error) {
+    pgCalls = (withFanout.data ?? []) as PgCall[];
+  } else {
+    const fallback = await supabase
+      .from("calls")
+      .select(
+        "id,prompt_id,sample_index,ts,response_text,search_results_json,latency_ms,tokens_in,tokens_out,cost_usd,error_code,error_message",
+      )
+      .eq("run_id", runId);
+    if (fallback.error) throw new Error(`calls: ${fallback.error.message}`);
+    pgCalls = (fallback.data ?? []) as PgCall[];
+  }
 
-  const rawCalls = (pgCalls ?? []) as PgCall[];
+  const rawCalls = pgCalls;
   const calls: CallRow[] = rawCalls.map((c) => ({
     run_id: runId,
     prompt_id: c.prompt_id,
@@ -110,6 +129,10 @@ async function loadRunBundle(
       typeof c.search_results_json === "string"
         ? c.search_results_json
         : JSON.stringify(c.search_results_json ?? []),
+    search_queries_json:
+      typeof c.search_queries_json === "string"
+        ? c.search_queries_json
+        : JSON.stringify(c.search_queries_json ?? []),
     latency_ms: Number(c.latency_ms),
     tokens_in: Number(c.tokens_in),
     tokens_out: Number(c.tokens_out),
@@ -279,6 +302,42 @@ async function loadWorkspacePersistence(brandId: string): Promise<{
   return { annotations, actionStates, brandConfig };
 }
 
+async function loadRunSourceChecks(runId: string): Promise<SourcePageCheck[]> {
+  try {
+    const supabase = await userClient();
+    const { data, error } = await supabase
+      .from("run_source_checks")
+      .select(
+        "source_url,domain,http_status,brand_mentioned,competitors_mentioned,excerpt,error_reason,checked_at",
+      )
+      .eq("run_id", runId);
+    if (error || !data) return [];
+    return (
+      data as Array<{
+        source_url: string;
+        domain: string;
+        http_status: number | null;
+        brand_mentioned: boolean | null;
+        competitors_mentioned: string[] | null;
+        excerpt: string | null;
+        error_reason: string | null;
+        checked_at: string;
+      }>
+    ).map((row) => ({
+      sourceUrl: row.source_url,
+      domain: row.domain,
+      httpStatus: row.http_status,
+      brandMentioned: row.brand_mentioned,
+      competitorsMentioned: row.competitors_mentioned ?? [],
+      excerpt: row.excerpt,
+      errorReason: row.error_reason,
+      checkedAt: row.checked_at,
+    }));
+  } catch {
+    return [];
+  }
+}
+
 export async function getBrandWorkspaceData(args: {
   brand: DashBrand;
   metrics: RunMetric[];
@@ -287,17 +346,21 @@ export async function getBrandWorkspaceData(args: {
   if (!latest) return null;
   const previous = args.metrics.at(-2);
 
-  const [latestBundle, prevBundle, persistence, crawlHealth] = await Promise.all([
+  const [latestBundle, prevBundle, persistence, crawlHealth, sourceChecks] = await Promise.all([
     loadRunBundle(latest.run_id),
     previous ? loadRunBundle(previous.run_id) : Promise.resolve(null),
     loadWorkspacePersistence(args.brand.id),
     loadLatestCrawlHealth(args.brand.website),
+    loadRunSourceChecks(latest.run_id),
   ]);
 
   const cfg = persistence.brandConfig?.success ? persistence.brandConfig.data : null;
   const competitorNames =
     cfg?.competitors.map((c) => c.name) ??
     latest.per_competitor_jsonb.map((c) => c.name);
+  const competitorWebsites = cfg?.competitors
+    .map((c) => c.website)
+    .filter((w): w is string => Boolean(w));
   const allBrandNames = [args.brand.name, ...competitorNames];
 
   const rates = computeRates(
@@ -332,9 +395,21 @@ export async function getBrandWorkspaceData(args: {
     brandName: args.brand.name,
     brandWebsite: args.brand.website ?? cfg?.brand.website ?? null,
     competitorNames,
-    competitorWebsites: cfg?.competitors
-      .map((c) => c.website)
-      .filter((w): w is string => Boolean(w)),
+    competitorWebsites,
+    sourceChecks,
+  });
+
+  const rivalNotes = computeRivalNotes({
+    latestCalls: latestBundle.calls,
+    latestCitations: latestBundle.citations,
+    latestPrompts: latestBundle.prompts,
+    previousCalls: prevBundle?.calls ?? null,
+    previousCitations: prevBundle?.citations ?? null,
+    previousPrompts: prevBundle?.prompts ?? null,
+    brandName: args.brand.name,
+    brandWebsite: args.brand.website ?? cfg?.brand.website ?? null,
+    competitorNames,
+    competitorWebsites,
   });
 
   const questions = buildQuestionSummaries({
@@ -372,12 +447,14 @@ export async function getBrandWorkspaceData(args: {
     brandName: args.brand.name,
     brandWebsite: args.brand.website ?? cfg?.brand.website ?? null,
     crawlFindings: crawlBriefs,
+    rivalNotes,
     maxActions: 6,
   });
 
   return {
     headline,
     sourceAnatomy,
+    rivalNotes,
     questions,
     untrackedBrands,
     actions,
@@ -385,5 +462,6 @@ export async function getBrandWorkspaceData(args: {
     actionStates: persistence.actionStates,
     crawlHealth,
     trackedCompetitors: competitorNames,
+    verifiedSourcesCount: sourceChecks.length,
   };
 }
