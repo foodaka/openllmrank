@@ -41,6 +41,7 @@ describe("GeminiProvider", () => {
     expect(result.search_results).toEqual([
       { url: "https://example.com/rankings", title: "Rankings" },
     ]);
+    expect(result.search_queries).toEqual(["best analytics", "analytics shortlist"]);
     expect(result.cost_usd).toBeCloseTo(0.034, 8);
   });
 

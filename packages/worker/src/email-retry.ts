@@ -25,7 +25,9 @@ import {
   buildActionPlan,
   buildQuestionSummaries,
   computeHeadlineMetrics,
+  computeRivalNotes,
   extractSourceAnatomy,
+  type SourcePageCheck,
 } from "openllmrank/src/core/insights";
 import { PRODUCT_VERSION } from "openllmrank/src/version";
 
@@ -203,10 +205,123 @@ async function renderReportFromPg(
     brandName: brand_name,
     competitorNames: competitor_names,
   });
+  // Load persisted third-party source verification checks if migration 0017 is applied.
+  let sourceChecks: SourcePageCheck[] = [];
+  try {
+    const checkRows = (await sql`
+      select sc.source_url, sc.domain, sc.http_status, sc.brand_mentioned,
+             sc.competitors_mentioned, sc.excerpt, sc.error_reason, sc.checked_at::text as checked_at
+      from public.run_source_checks sc
+      join public.runs r on r.id = sc.run_id
+      where r.job_id = ${row.id} and r.cli_run_id = ${cli_run_id}
+    `) as unknown as Array<{
+      source_url: string;
+      domain: string;
+      http_status: number | null;
+      brand_mentioned: boolean | null;
+      competitors_mentioned: string[] | null;
+      excerpt: string | null;
+      error_reason: string | null;
+      checked_at: string;
+    }>;
+    sourceChecks = checkRows.map((c) => ({
+      sourceUrl: c.source_url,
+      domain: c.domain,
+      httpStatus: c.http_status,
+      brandMentioned: c.brand_mentioned,
+      competitorsMentioned: c.competitors_mentioned ?? [],
+      excerpt: c.excerpt,
+      errorReason: c.error_reason,
+      checkedAt: c.checked_at,
+    }));
+  } catch {
+    // Non-fatal before migration 0017
+  }
+
+  // Look up previous run for delta + Weekly Rival Notes.
+  let deltaPts: number | null = null;
+  let prevCalls: CallRow[] | null = null;
+  let prevCitations: CitationRow[] | null = null;
+  let prevPrompts: PromptRow[] | null = null;
+  try {
+    const prevRows = (await sql`
+      select run_id, own_citation_rate
+      from public.run_metrics
+      where brand_id = ${row.brand_id}
+        and job_id <> ${row.id}
+      order by computed_at desc
+      limit 1
+    `) as unknown as Array<{ run_id: string; own_citation_rate: string | number }>;
+    if (prevRows[0]) {
+      const prevRate = Number(prevRows[0].own_citation_rate);
+      deltaPts = Math.round((headline.answerCitationRate - prevRate) * 100);
+      const prevRunId = prevRows[0].run_id;
+      const [pCallRows, pCitRows, pPromptRows] = await Promise.all([
+        sql`
+          select c.run_id::text as run_id, c.prompt_id, c.sample_index, c.ts::text as ts,
+                 c.response_text, c.search_results_json::text as search_results_json,
+                 c.latency_ms, c.tokens_in, c.tokens_out, c.cost_usd
+          from public.calls c
+          where c.run_id = ${prevRunId}
+        ` as unknown as Promise<Array<{
+          run_id: string;
+          prompt_id: string;
+          sample_index: number;
+          ts: string;
+          response_text: string;
+          search_results_json: string;
+          latency_ms: number;
+          tokens_in: number;
+          tokens_out: number;
+          cost_usd: number;
+        }>>,
+        sql`
+          select c.run_id::text as run_id, calls.prompt_id, calls.sample_index,
+                 c.brand, c.matched_text, c.kind
+          from public.citations c
+          join public.calls calls on calls.id = c.call_id
+          where c.run_id = ${prevRunId}
+        ` as unknown as Promise<CitationRow[]>,
+        sql`
+          select distinct p.prompt_id, p.prompt_text, p.model, p.provider,
+                 p.config_blob, p.created_at::text as created_at
+          from public.prompts p
+          join public.calls c on c.prompt_id = p.prompt_id and c.user_id = p.user_id
+          where c.run_id = ${prevRunId}
+        ` as unknown as Promise<PromptRow[]>,
+      ]);
+      prevCalls = pCallRows.map((c) => ({
+        ...c,
+        latency_ms: Number(c.latency_ms),
+        tokens_in: Number(c.tokens_in),
+        tokens_out: Number(c.tokens_out),
+        cost_usd: Number(c.cost_usd),
+        error_code: null,
+        error_message: null,
+      }));
+      prevCitations = pCitRows;
+      prevPrompts = pPromptRows;
+    }
+  } catch {
+    // Non-fatal: send digest without delta or rival notes
+  }
+
   const anatomy = extractSourceAnatomy({
     calls,
     citations: citationRows,
     prompts: promptRows,
+    brandName: brand_name,
+    brandWebsite: cfg.brand.website,
+    competitorNames: competitor_names,
+    sourceChecks,
+  });
+  const rivalNotes = computeRivalNotes({
+    latestCalls: calls,
+    latestCitations: citationRows,
+    latestPrompts: promptRows,
+    previousCalls: prevCalls,
+    previousCitations: prevCitations,
+    previousPrompts: prevPrompts,
     brandName: brand_name,
     brandWebsite: cfg.brand.website,
     competitorNames: competitor_names,
@@ -225,27 +340,9 @@ async function renderReportFromPg(
     sourceAnatomy: anatomy,
     brandName: brand_name,
     brandWebsite: cfg.brand.website,
+    rivalNotes,
     maxActions: 1,
   });
-
-  // Look up the previous run's own_citation_rate so the digest can show movement.
-  let deltaPts: number | null = null;
-  try {
-    const prevRows = (await sql`
-      select own_citation_rate
-      from public.run_metrics
-      where brand_id = ${row.brand_id}
-        and job_id <> ${row.id}
-      order by computed_at desc
-      limit 1
-    `) as unknown as Array<{ own_citation_rate: string | number }>;
-    if (prevRows[0]) {
-      const prevRate = Number(prevRows[0].own_citation_rate);
-      deltaPts = Math.round((headline.answerCitationRate - prevRate) * 100);
-    }
-  } catch {
-    // Non-fatal: send digest without delta
-  }
 
   const missingSource = anatomy.topSources.find((s) => s.status === "missing");
   const baseUrl = env.reportBaseUrl.replace(/\/+$/, "");
@@ -261,6 +358,7 @@ async function renderReportFromPg(
     top_missing_source: missingSource
       ? `${missingSource.domain}${missingSource.displayPath} (${missingSource.answersCiting}/${missingSource.totalAnswers} answers)`
       : null,
+    rival_notes: rivalNotes.summaryBullets,
     dashboard_url: `${baseUrl}/dashboard/${row.brand_id}`,
   };
 

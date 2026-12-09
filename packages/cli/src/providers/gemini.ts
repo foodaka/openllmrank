@@ -70,13 +70,24 @@ function extractSources(data: GeminiResponse): GroundedSource[] {
   return sources;
 }
 
-function countSearchQueries(data: GeminiResponse, sources: GroundedSource[]): number {
-  const queries = new Set(
-    (data.candidates ?? []).flatMap(
-      (candidate) => candidate.groundingMetadata?.webSearchQueries ?? [],
-    ),
-  );
-  return queries.size || (sources.length > 0 ? 1 : 0);
+function extractSearchQueries(data: GeminiResponse): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const candidate of data.candidates ?? []) {
+    for (const raw of candidate.groundingMetadata?.webSearchQueries ?? []) {
+      const q = typeof raw === "string" ? raw.trim() : "";
+      if (!q) continue;
+      const key = q.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(q);
+    }
+  }
+  return out;
+}
+
+function countSearchQueries(searchQueries: string[], sources: GroundedSource[]): number {
+  return searchQueries.length || (sources.length > 0 ? 1 : 0);
 }
 
 export class GeminiProvider implements Provider {
@@ -128,6 +139,7 @@ export class GeminiProvider implements Provider {
       }
       const data = body as GeminiResponse;
       const sources = extractSources(data);
+      const searchQueries = extractSearchQueries(data);
       const responseText = requireResponseText("Google Gemini", extractText(data), body);
       const tokensIn = data.usageMetadata?.promptTokenCount ?? 0;
       const tokensOut = data.usageMetadata?.candidatesTokenCount ??
@@ -135,13 +147,14 @@ export class GeminiProvider implements Provider {
       return {
         response_text: responseText,
         search_results: sources,
+        search_queries: searchQueries,
         tokens_in: tokensIn,
         tokens_out: tokensOut,
         cost_usd: estimateCost(
           args.model,
           tokensIn,
           tokensOut,
-          countSearchQueries(data, sources),
+          countSearchQueries(searchQueries, sources),
         ),
         latency_ms: Date.now() - start,
       };

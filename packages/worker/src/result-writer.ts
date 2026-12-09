@@ -42,6 +42,7 @@ type SqliteCallRow = {
   ts: string;
   response_text: string;
   search_results_json: string;
+  search_queries_json?: string;
   latency_ms: number;
   tokens_in: number;
   tokens_out: number;
@@ -159,6 +160,18 @@ export async function writeRunToPostgres(
     //    onto the new pg run uuid + user/brand context.
     const callIdByKey = new Map<string, string>();
     if (calls.length > 0) {
+      // Check once if migration 0017's search_queries_json column exists so
+      // zero-downtime deploys never fail before the migration runs.
+      const colCheck = (await tx`
+        select 1 as ok
+        from information_schema.columns
+        where table_schema = 'public'
+          and table_name = 'calls'
+          and column_name = 'search_queries_json'
+        limit 1
+      `) as unknown as Array<{ ok: number }>;
+      const hasSearchQueriesCol = colCheck.length > 0;
+
       const callValues = calls.map((c) => ({
         run_id: run_id_pg,
         user_id: args.user_id,
@@ -168,33 +181,58 @@ export async function writeRunToPostgres(
         ts: c.ts,
         response_text: c.response_text,
         search_results_json: c.search_results_json,
+        search_queries_json: c.search_queries_json ?? "[]",
         latency_ms: c.latency_ms,
         tokens_in: c.tokens_in,
         tokens_out: c.tokens_out,
         cost_usd: c.cost_usd,
       }));
-      const inserted = (await tx`
-        insert into public.calls ${tx(
-          callValues,
-          "run_id",
-          "user_id",
-          "brand_id",
-          "prompt_id",
-          "sample_index",
-          "ts",
-          "response_text",
-          "search_results_json",
-          "latency_ms",
-          "tokens_in",
-          "tokens_out",
-          "cost_usd",
-        )}
-        returning id, prompt_id, sample_index
-      `) as unknown as Array<{
-        id: string;
-        prompt_id: string;
-        sample_index: number;
-      }>;
+      const inserted = hasSearchQueriesCol
+        ? ((await tx`
+            insert into public.calls ${tx(
+              callValues,
+              "run_id",
+              "user_id",
+              "brand_id",
+              "prompt_id",
+              "sample_index",
+              "ts",
+              "response_text",
+              "search_results_json",
+              "search_queries_json",
+              "latency_ms",
+              "tokens_in",
+              "tokens_out",
+              "cost_usd",
+            )}
+            returning id, prompt_id, sample_index
+          `) as unknown as Array<{
+            id: string;
+            prompt_id: string;
+            sample_index: number;
+          }>)
+        : ((await tx`
+            insert into public.calls ${tx(
+              callValues,
+              "run_id",
+              "user_id",
+              "brand_id",
+              "prompt_id",
+              "sample_index",
+              "ts",
+              "response_text",
+              "search_results_json",
+              "latency_ms",
+              "tokens_in",
+              "tokens_out",
+              "cost_usd",
+            )}
+            returning id, prompt_id, sample_index
+          `) as unknown as Array<{
+            id: string;
+            prompt_id: string;
+            sample_index: number;
+          }>);
       for (const row of inserted) {
         callIdByKey.set(`${row.prompt_id}|${row.sample_index}`, row.id);
       }

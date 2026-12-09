@@ -37,6 +37,9 @@ describe("report-ready email", () => {
         top_action_title: "Add Plausible to G2 Product Analytics",
         top_action_summary: "G2 appeared in 24/150 answers.",
         top_missing_source: "g2.com/categories/product-analytics (24/150 answers)",
+        rival_notes: [
+          "PostHog gained a newly cited comparison page (posthog.com/vs/plausible), picked up by perplexity in 4 answers.",
+        ],
         dashboard_url: "https://openllmrank.io/dashboard/brand-1",
       },
     });
@@ -44,6 +47,8 @@ describe("report-ready email", () => {
     expect(html).toContain("+6 pts vs previous run");
     expect(html).toContain("19%");
     expect(html).toContain("g2.com/categories/product-analytics");
+    expect(html).toContain("Rival notes since last run");
+    expect(html).toContain("posthog.com/vs/plausible");
     expect(html).toContain("Add Plausible to G2 Product Analytics");
     expect(html).toContain("/dashboard/brand-1");
     expect(html).not.toContain("<table");
