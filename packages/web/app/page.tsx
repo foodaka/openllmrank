@@ -47,6 +47,8 @@ const WEEKLY_FEATURES: {
   short: string;
   body: string;
   example: string;
+  /** Illustrative rows drawn as the dashboard view for this signal. */
+  panel: { head: string; rows: { main: string; sub: string; tag?: string; tone?: "new" | "gap" | "ok" }[] };
   link?: { href: string; label: string };
 }[] = [
   {
@@ -55,6 +57,14 @@ const WEEKLY_FEATURES: {
     title: "Which competitor pages AI started citing",
     short: "a weekly diff of newly cited competitor pages and listicles",
     body: "Each run is compared with the last one. New competitor pages, comparison pages, and listicles that started getting cited are listed in your dashboard and your weekly email.",
+    panel: {
+      head: "Newly cited since last run",
+      rows: [
+        { main: "competitor-a.com/vs/your-brand", sub: "Perplexity, Gemini \u00b7 3 of your questions", tag: "New", tone: "new" },
+        { main: "reviewblog.example/best-crm-tools-2026", sub: "ChatGPT, Claude \u00b7 2 questions", tag: "New", tone: "new" },
+        { main: "competitor-b.com/pricing", sub: "Grok \u00b7 1 question", tag: "New", tone: "new" },
+      ],
+    },
     example: "\u201cCompetitor A\u2019s /vs/your-brand page is now cited by Perplexity and Gemini on 3 of your buying questions.\u201d",
   },
   {
@@ -63,6 +73,14 @@ const WEEKLY_FEATURES: {
     title: "The exact searches AI ran before answering",
     short: "the live web searches Gemini, OpenAI, and Claude ran for each prompt",
     body: "Grounded models search the web before they recommend anything, usually with different words than your buyer used. We capture those searches from Gemini, OpenAI, and Claude so you know which queries your pages have to win.",
+    panel: {
+      head: "Buyer asked: \u201cbest CRM for a small agency\u201d",
+      rows: [
+        { main: "CRM for agencies under 20 people pricing", sub: "Gemini searched" },
+        { main: "best crm small marketing agency 2026 reviews", sub: "ChatGPT searched" },
+        { main: "agency CRM comparison client pipeline", sub: "Claude searched" },
+      ],
+    },
     example: "Buyer asks: \u201cbest CRM for a small agency\u201d. Gemini searches: \u201cCRM for agencies under 20 people pricing\u201d.",
     link: { href: "/blog/what-is-query-fan-out", label: "What is query fan-out?" },
   },
@@ -72,6 +90,14 @@ const WEEKLY_FEATURES: {
     title: "Third-party pages to pitch, checked",
     short: "cited third-party pages fetched and checked for your brand and rivals",
     body: "We fetch the review sites and roundups AI cites most for your category and read the page. You get a list split into \u201cconfirmed missing\u201d and \u201calready mentions you\u201d, with the rivals each page names.",
+    panel: {
+      head: "Third-party pages AI cites for your category",
+      rows: [
+        { main: "reviewblog.example/best-crm-tools-2026", sub: "Names Competitor A and B", tag: "Missing", tone: "gap" },
+        { main: "saasguide.example/top-agency-software", sub: "Names Competitor A", tag: "Missing", tone: "gap" },
+        { main: "buyersdesk.example/crm-guide", sub: "Names you and Competitor B", tag: "On it", tone: "ok" },
+      ],
+    },
     example: "\u201cbest-crm-tools-2026 on a review blog: names Competitor A and B. Your brand: not on the page.\u201d",
   },
   {
@@ -80,6 +106,13 @@ const WEEKLY_FEATURES: {
     title: "The /vs/ pages you are missing",
     short: "the exact comparison pages to publish when rivals win head-to-head prompts",
     body: "When a rival wins comparison questions, or its own /vs/ page gets cited, the action plan names the page you should publish, the buyer questions it must answer, and a prompt you can hand to your coding agent.",
+    panel: {
+      head: "Pages to publish",
+      rows: [
+        { main: "/vs/competitor-a", sub: "Lost 4 of 5 head-to-head questions \u00b7 prompt ready", tag: "Publish", tone: "gap" },
+        { main: "/vs/competitor-b", sub: "Their /vs/ page is cited by 2 engines \u00b7 prompt ready", tag: "Publish", tone: "gap" },
+      ],
+    },
     example: "\u201cPublish /vs/competitor-a. Answer: pricing, migration, and who each is better for.\u201d",
   },
 ];
@@ -303,7 +336,7 @@ export default function HomePage() {
                 Or start tracking &mdash; $49/month
               </Link>
             </p>
-            <p className="hero-plan-note">Free snapshot, no card{googleStart ? <>, or <a href="#google-search">start free from Search Console</a></> : null}. Track weekly for $49/month, or get one report for $79.</p>
+            <p className="hero-plan-note">Free snapshot, no card{googleStart ? <>, or <a href="#google-search">start free from Search Console</a></> : null}. Weekly tracking is $49/month.</p>
           </div>
 
             <div className="report-providers" aria-label="AI providers asked in every run">
@@ -354,7 +387,7 @@ export default function HomePage() {
             <div className="sample-takeaway">
               <span className="kicker">New this week</span>
               <p>Competitor A&rsquo;s /vs/your-brand page is now cited by Perplexity and Gemini on 3 of your questions.</p>
-              <Link href="/sample-report.html">Open a sample report <span aria-hidden="true">↗</span></Link>
+              <a href="#every-week">See what else is inside <span aria-hidden="true">↓</span></a>
             </div>
           </aside>
         </section>
@@ -390,7 +423,7 @@ export default function HomePage() {
               <span className="step-num">03</span>
               <h3>You see what changed</h3>
               <p>
-                The first report lands within fifteen minutes. After that the
+                The first results land within fifteen minutes. After that the
                 dashboard charts your citation rate run over run, and a
                 weekly email lists what moved: rival pages newly cited,
                 third-party pages to pitch, and the pages to publish next.
@@ -401,7 +434,7 @@ export default function HomePage() {
 
         <section id="every-week" className="wrap">
           <hr className="rule" />
-          <span className="kicker">What tracking watches every week</span>
+          <span className="kicker">Inside the dashboard</span>
           <h2 className="section-headline">
             Not just a score. The reasons why.
           </h2>
@@ -412,15 +445,31 @@ export default function HomePage() {
           <div className="features">
             {WEEKLY_FEATURES.map((f) => (
               <article key={f.id} id={f.id} className="feature">
-                <span className="kicker">{f.kicker}</span>
-                <h3>{f.title}</h3>
-                <p>{f.body}</p>
-                <p className="feature-example">{f.example}</p>
-                {f.link ? (
-                  <Link href={f.link.href} className="feature-link">
-                    {f.link.label} &rarr;
-                  </Link>
-                ) : null}
+                <div className="feature-text">
+                  <span className="kicker">{f.kicker}</span>
+                  <h3>{f.title}</h3>
+                  <p>{f.body}</p>
+                  {f.link ? (
+                    <Link href={f.link.href} className="feature-link">
+                      {f.link.label} &rarr;
+                    </Link>
+                  ) : null}
+                </div>
+                <div className="panel" aria-label={`Illustrative dashboard view: ${f.kicker}`}>
+                  <div className="sample-masthead">
+                    <span className="panel-head">{f.panel.head}</span>
+                    <span className="sample-badge">Illustrative</span>
+                  </div>
+                  <ul>
+                    {f.panel.rows.map((r) => (
+                      <li key={r.main}>
+                        <span className="panel-main">{r.main}</span>
+                        <span className="panel-sub">{r.sub}</span>
+                        {r.tag ? <span className={`panel-tag panel-${r.tone}`}>{r.tag}</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               </article>
             ))}
           </div>
@@ -492,7 +541,7 @@ export default function HomePage() {
               <span className="kicker">Weekly tracking</span>
               <p className="plan-price">$49<span> a month</span></p>
               <p>
-                Your first report today, then a fresh run every week, the
+                Your first run today, then a fresh one every week, the
                 dashboard, and the weekly email. Weekly on up to three brands,
                 monthly beyond that. Cancel any time.
               </p>
@@ -502,8 +551,9 @@ export default function HomePage() {
               <span className="kicker">One report</span>
               <p className="plan-price">$79<span> once</span></p>
               <p>
-                A single run, emailed within fifteen minutes. Refunded
-                automatically if we can&rsquo;t generate it.
+                A single run as an emailed report, within fifteen minutes.
+                No dashboard or trend. Refunded automatically if we
+                can&rsquo;t generate it.
               </p>
               <Link href="/sample-report.html" className="btn-text">Open a sample report &rarr;</Link>
             </article>
@@ -535,7 +585,7 @@ export default function HomePage() {
           <dl className="faq">
             <dt>What does it cost?</dt>
             <dd>
-              Tracking is $49 a month: your first report today, a fresh run
+              Tracking is $49 a month: your first run today, a fresh run
               every week across all five engines including Claude, Gemini,
               and Grok, and a dashboard that shows whether your citation rate
               is moving. Weekly runs cover up to three brands; past that the
@@ -543,13 +593,14 @@ export default function HomePage() {
               single report is $79 if you only want a snapshot.
             </dd>
 
-            <dt>What is in a report?</dt>
+            <dt>What do I see in the dashboard?</dt>
             <dd>
-              Citation rates per prompt, a gap analysis versus your
-              competitors, and concrete content recommendations to close the
-              gaps we found, delivered by email within fifteen minutes. If we
-              can&rsquo;t generate it, we refund the report automatically
-              within an hour.
+              Your citation rate over time, per question and per engine, next
+              to each competitor&rsquo;s. Under that: the pages AI cited, the
+              searches it ran, what changed since the last run, and a
+              prioritized list of pages to publish or pitch. The first run
+              finishes within fifteen minutes, and each week&rsquo;s changes
+              are also emailed to you.
             </dd>
 
             <dt>Why not just ask ChatGPT myself?</dt>
@@ -566,7 +617,7 @@ export default function HomePage() {
               No, and any honest visibility tool should say so. We query the
               providers&rsquo; grounded APIs. Consumer apps can use different model
               versions, system instructions, rollouts, and personalization.
-              The report is a reproducible directional benchmark, not a promise
+              The numbers are a reproducible directional benchmark, not a promise
               that every user will receive the same answer.
             </dd>
 
@@ -597,7 +648,7 @@ export default function HomePage() {
               searches &mdash; often several, worded differently from the
               buyer&rsquo;s question. That is query fan-out. Gemini, OpenAI,
               and Claude return those searches in their API responses, and we
-              store them with every answer, so the report shows the exact
+              store them with every answer, so the dashboard shows the exact
               queries behind each recommendation. Those are the queries your
               pages need to rank for.{" "}
               <Link href="/blog/what-is-query-fan-out">How query fan-out works</Link>.
@@ -624,7 +675,7 @@ export default function HomePage() {
 
             <dt>What if my brand has zero citations?</dt>
             <dd>
-              You&rsquo;ll get the most useful report of all. We&rsquo;ll
+              Then the first run is the most useful one you&rsquo;ll get. We&rsquo;ll
               show you exactly which competitors are getting cited, on which
               prompts, and — when the provider returns source citations —
               which pages may be contributing. The
@@ -637,7 +688,7 @@ export default function HomePage() {
               Not to find out where you stand. Agencies that do this work
               start with the same audit: buyer questions tested across the AI
               assistants, a map of who gets cited instead of you, and the
-              pages to publish. That is what a report gives you, every week,
+              pages to publish. That is what tracking gives you, every week,
               for $49 a month. If you then want someone to write and ship the
               pages, hire them with the evidence in hand.
             </dd>
@@ -865,28 +916,27 @@ export default function HomePage() {
           font-size: 16px;
         }
 
-        .features {
-          display: grid;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 0 48px;
-          margin-top: 16px;
-        }
+        .features { margin-top: 16px; }
         .feature {
-          padding: 28px 0;
+          display: grid;
+          grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+          gap: 48px;
+          align-items: start;
+          padding: 32px 0;
           border-top: 1px solid var(--line);
           scroll-margin-top: 24px;
         }
-        .feature h3 { font-size: 24px; line-height: 1.15; margin: 10px 0 12px; }
-        .feature p { color: var(--muted); font-size: 16px; line-height: 1.6; margin: 0 0 14px; }
-        .feature .feature-example {
-          font-family: var(--font-display);
-          font-size: 17px;
-          line-height: 1.45;
-          color: var(--ink);
-          background: var(--soft);
-          border-left: 3px solid var(--accent-2);
-          padding: 12px 16px;
-        }
+        .feature h3 { font-size: 26px; line-height: 1.15; margin: 10px 0 12px; }
+        .feature p { color: var(--muted); font-size: 16px; line-height: 1.6; margin: 0 0 10px; }
+        .panel { background: var(--paper); border: 1px solid var(--line); border-top: 3px solid var(--accent); border-radius: 3px; padding: 18px 20px 6px; }
+        .panel-head { font-family: var(--font-display); font-size: 17px; line-height: 1.3; color: var(--ink); }
+        .panel ul { list-style: none; margin: 12px 0 0; padding: 0; }
+        .panel li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; row-gap: 2px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+        .panel-main { grid-column: 1; font-size: 15px; font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
+        .panel-sub { grid-column: 1; font-size: 13px; color: var(--muted); }
+        .panel-tag { grid-column: 2; grid-row: 1 / span 2; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+        .panel-new, .panel-ok { color: var(--accent); }
+        .panel-gap { color: var(--accent-2); }
         .feature-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; font-weight: 500; }
 
         .hero-start { margin: 0 0 12px; max-width: 480px; }
@@ -1019,7 +1069,7 @@ export default function HomePage() {
           .section-headline { font-size: 32px; }
           .steps { grid-template-columns: 1fr; gap: 32px; }
           .home-posts { grid-template-columns: 1fr; gap: 0; }
-          .features { grid-template-columns: 1fr; gap: 0; }
+          .feature { grid-template-columns: 1fr; gap: 20px; padding: 28px 0; }
           .hero-start-row { flex-direction: column; }
           .google-sample dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
           .google-sample dl > div:nth-child(odd) { border-left: 0; padding-left: 0; }
