@@ -32,7 +32,7 @@ function Item({ href, current, children }: { href: string; current: boolean; chi
   );
 }
 
-export function DashSidebar({ brands }: { brands: SidebarBrand[] }) {
+export function DashSidebar({ brands, googleSearch = false }: { brands: SidebarBrand[]; googleSearch?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
   const match = BRAND_PATH.exec(pathname);
@@ -75,6 +75,12 @@ export function DashSidebar({ brands }: { brands: SidebarBrand[] }) {
             <p className="dash-group">Research</p>
             <ul>
               <Item href={`${base}/questions`} current={section === "/questions"}>Question research</Item>
+              {/* Beta: google_search flag (lib/google-search.ts). */}
+              {googleSearch ? (
+                <Item href={`${base}/google`} current={section === "/google"}>
+                  Google Search <span className="dash-beta">Beta</span>
+                </Item>
+              ) : null}
             </ul>
             <p className="dash-group">Brand</p>
             <ul>
