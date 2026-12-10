@@ -24,7 +24,7 @@ export default function PrivacyPage() {
         <article className="wrap legal">
           <span className="kicker">Privacy Policy</span>
           <h1>Privacy Policy</h1>
-          <p className="muted updated">Last updated: September 23, 2026</p>
+          <p className="muted updated">Last updated: December 10, 2026</p>
 
           <p>
             openllmrank (&ldquo;we,&rdquo; &ldquo;us&rdquo;) operates the
@@ -59,6 +59,11 @@ export default function PrivacyPage() {
               <strong>Basic site analytics</strong> &mdash; aggregate
               page views, traffic-source categories, and product funnel events via Vercel Analytics. We keep the first public landing page and a broad referral category in session storage for up to 30 minutes and attach those fields to checkout metadata to understand which pages lead to purchases. These analytics events exclude email addresses, submitted domains, prompts, and payment identifiers. Attribution attached to purchases is retained with the order records.
             </li>
+            <li>
+              <strong>Google Search Console data (optional)</strong> &mdash;
+              only if you choose to connect Google Search Console. See
+              section 3 for exactly what we read and how we handle it.
+            </li>
           </ul>
 
           <h2>2. How we use it</h2>
@@ -72,7 +77,100 @@ export default function PrivacyPage() {
             </li>
           </ul>
 
-          <h2>3. Who we share it with</h2>
+          <h2 id="google">3. Google user data (Google Search Console)</h2>
+          <p>
+            Connecting Google Search Console is optional. If you connect
+            it, you sign in with Google and grant openllmrank read-only
+            access to your Search Console data. This section explains what
+            we access and how we use, store, share, and delete it.
+          </p>
+          <p><strong>What we access.</strong></p>
+          <ul>
+            <li>
+              Your Google account email address, so we can show which
+              account is connected (Google scopes <code>openid</code> and{" "}
+              <code>email</code>).
+            </li>
+            <li>
+              Read-only Search Console data for the property you choose
+              (scope <code>webmasters.readonly</code>): the list of
+              properties you can access, and search performance data
+              (clicks, impressions, click-through rate, average position)
+              by date, search query, page, and search type, including
+              Google&rsquo;s separate data for AI Overviews and AI Mode
+              where available.
+            </li>
+          </ul>
+          <p>
+            We never write to, change, or delete anything in your Google
+            account or Search Console. We do not access Gmail, Drive,
+            Analytics, or any other Google service.
+          </p>
+          <p><strong>How we use it.</strong> Only to provide the features
+            you see in your openllmrank dashboard for that brand:
+          </p>
+          <ul>
+            <li>
+              Showing your Google search performance next to your AI
+              citation results.
+            </li>
+            <li>
+              Computing recommendations (for example, searches close to
+              page one, or pages Google ranks well but AI answers don&rsquo;t
+              cite) and adding them to your action list.
+            </li>
+            <li>
+              Answering questions you ask in the in-app chat about your own
+              data. To answer, we send the relevant Search Console figures
+              (aggregate numbers, search queries, and page URLs) together
+              with your question to OpenAI&rsquo;s API. OpenAI processes
+              this only to return the answer; it is not used to train
+              models.
+            </li>
+          </ul>
+          <p>
+            We do not use Google user data for advertising, we do not sell
+            it, we do not use it to train or improve AI or machine-learning
+            models, and we do not use it to build profiles of people. No
+            one at openllmrank reads your Search Console data except to
+            provide support you request, for security, or where required by
+            law.
+          </p>
+          <p><strong>Who can see it.</strong> Only signed-in users of your
+            openllmrank account (you, and anyone you invite to share your
+            account). It is never shown on public pages or in shared
+            report links.
+          </p>
+          <p><strong>How we store and protect it.</strong> The Google access
+            token that lets us sync your data is encrypted (AES-256-GCM)
+            before it is stored and is never sent to your browser. Synced
+            Search Console data is stored in our database (Supabase) and
+            refreshed about once a day; we keep only the most recent
+            syncs. All traffic is encrypted in transit (HTTPS/TLS).
+          </p>
+          <p><strong>Deletion.</strong> You can disconnect Google Search
+            Console at any time from the Google Search page in your
+            dashboard. Disconnecting immediately deletes the stored token
+            and all Search Console data we imported for that brand, and
+            asks Google to revoke our access. You can also revoke access
+            yourself at{" "}
+            <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>
+            ; we then stop syncing, and you can delete the remaining data by
+            disconnecting or via our{" "}
+            <ContactLink defaultSubject="Delete my Google data">contact form</ContactLink>
+            . Deleting your openllmrank account or brand also deletes it.
+          </p>
+          <p>
+            <strong>Limited Use.</strong> openllmrank&rsquo;s use and
+            transfer to any other app of information received from Google
+            APIs will adhere to the{" "}
+            <a href="https://developers.google.com/terms/api-services-user-data-policy">
+              Google API Services User Data Policy
+            </a>
+            , including the Limited Use requirements.
+          </p>
+
+          <h2>4. Who we share it with</h2>
           <p>
             We use a small number of vetted third-party providers to run
             the service. They process your data only on our behalf and
@@ -83,18 +181,28 @@ export default function PrivacyPage() {
               <strong>Stripe</strong> &mdash; payment processing.
             </li>
             <li>
+              <strong>Google</strong> &mdash; if you connect Search
+              Console, we receive your data from Google&rsquo;s APIs as
+              described in section 3. We do not send your other data to
+              Google for this.
+            </li>
+            <li>
               <strong>Postmark</strong> &mdash; transactional email
               delivery (your report and receipts).
             </li>
             <li>
               <strong>OpenAI, Anthropic, Google, Perplexity, and xAI</strong>{" "}
               &mdash; we send your prompts (the buying questions you
-              provide) to their APIs to generate the analysis. We do not
-              send your email or payment information to them.
+              provide) to their APIs to generate the analysis. If you use
+              the in-app chat, we also send your question and the report or
+              Search Console figures needed to answer it to OpenAI (see
+              section 3). We do not send your email or payment information
+              to them.
             </li>
             <li>
               <strong>Supabase</strong> &mdash; managed Postgres for
-              storing your job record and report.
+              storing your job record, report, and (if connected) your
+              encrypted Google token and synced Search Console data.
             </li>
             <li>
               <strong>Railway</strong> and <strong>Vercel</strong>{" "}
@@ -106,10 +214,11 @@ export default function PrivacyPage() {
             any third party for marketing purposes.
           </p>
 
-          <h2>4. How long we keep it</h2>
+          <h2>5. How long we keep it</h2>
           <p>
             We keep your job record and generated report indefinitely so
-            you can request a re-send. Payment records are retained for
+            you can request a re-send. Google Search Console data is kept
+            only while Search Console is connected (see section 3). Payment records are retained for
             seven years to satisfy tax and accounting requirements. You
             can request deletion at any time via our{" "}
             <ContactLink defaultSubject="Data deletion request">contact form</ContactLink>
@@ -118,7 +227,7 @@ export default function PrivacyPage() {
             required.
           </p>
 
-          <h2>5. Your rights</h2>
+          <h2>6. Your rights</h2>
           <p>
             Depending on where you live (GDPR in the EU/UK, CCPA in
             California, and similar laws elsewhere), you may have the
@@ -137,7 +246,7 @@ export default function PrivacyPage() {
             . We respond within thirty days.
           </p>
 
-          <h2>6. Cookies and tracking</h2>
+          <h2>7. Cookies and tracking</h2>
           <p>
             We do not use advertising cookies. Vercel Analytics, which
             powers our basic traffic numbers, is cookieless by design and
@@ -146,7 +255,7 @@ export default function PrivacyPage() {
             privacy policy for details.
           </p>
 
-          <h2>7. Security</h2>
+          <h2>8. Security</h2>
           <p>
             All traffic to openllmrank.io is served over HTTPS. Payment
             information is handled by Stripe and never touches our
@@ -154,7 +263,7 @@ export default function PrivacyPage() {
             processes via short-lived credentials.
           </p>
 
-          <h2>8. Children</h2>
+          <h2>9. Children</h2>
           <p>
             openllmrank is a B2B service intended for marketing and
             communications professionals. It is not directed at children
@@ -162,7 +271,7 @@ export default function PrivacyPage() {
             children.
           </p>
 
-          <h2>9. International transfers</h2>
+          <h2>10. International transfers</h2>
           <p>
             Our service is operated from the United States. If you are
             in the EU, UK, or another region with data-localization
@@ -170,7 +279,7 @@ export default function PrivacyPage() {
             United States by us and our processors listed above.
           </p>
 
-          <h2>10. Changes to this policy</h2>
+          <h2>11. Changes to this policy</h2>
           <p>
             We will update the &ldquo;last updated&rdquo; date at the
             top of this page whenever this policy changes. For material
@@ -179,7 +288,7 @@ export default function PrivacyPage() {
             twelve months.
           </p>
 
-          <h2>11. Contact</h2>
+          <h2>12. Contact</h2>
           <p>
             Questions about this policy? Reach us via the{" "}
             <ContactLink defaultSubject="Privacy policy question">contact form</ContactLink>
@@ -259,6 +368,7 @@ export default function PrivacyPage() {
           padding-left: 24px;
         }
         .legal li { margin-bottom: 8px; }
+        .legal code { font-size: 0.9em; background: var(--soft); padding: 1px 5px; border-radius: var(--radius-sm); }
 
         .site-footer {
           padding-top: 24px;
