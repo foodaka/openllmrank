@@ -47,8 +47,8 @@ const WEEKLY_FEATURES: {
   short: string;
   body: string;
   example: string;
-  /** Illustrative rows drawn as the dashboard view for this signal. */
-  panel: { head: string; rows: { main: string; sub: string; tag?: string; tone?: "new" | "gap" | "ok" }[] };
+  /** Screenshot of this view in the dashboard, taken on the demo brand. */
+  shot: { src: string; width: number; height: number; alt: string };
   link?: { href: string; label: string };
 }[] = [
   {
@@ -57,14 +57,7 @@ const WEEKLY_FEATURES: {
     title: "Which competitor pages AI started citing",
     short: "a weekly diff of newly cited competitor pages and listicles",
     body: "Each run is compared with the last one. New competitor pages, comparison pages, and listicles that started getting cited are listed in your dashboard and your weekly email.",
-    panel: {
-      head: "Newly cited since last run",
-      rows: [
-        { main: "competitor-a.com/vs/your-brand", sub: "Perplexity, Gemini \u00b7 3 of your questions", tag: "New", tone: "new" },
-        { main: "reviewblog.example/best-crm-tools-2026", sub: "ChatGPT, Claude \u00b7 2 questions", tag: "New", tone: "new" },
-        { main: "competitor-b.com/pricing", sub: "Grok \u00b7 1 question", tag: "New", tone: "new" },
-      ],
-    },
+    shot: { src: "/landing/dashboard-rival-notes.webp", width: 1592, height: 700, alt: "Rival notes in the dashboard: a competitor\u2019s new /vs/ page and blog post, newly cited by all five engines, and a listicle that names three rivals but not the brand." },
     example: "\u201cCompetitor A\u2019s /vs/your-brand page is now cited by Perplexity and Gemini on 3 of your buying questions.\u201d",
   },
   {
@@ -73,14 +66,7 @@ const WEEKLY_FEATURES: {
     title: "The exact searches AI ran before answering",
     short: "the live web searches Gemini, OpenAI, and Claude ran for each prompt",
     body: "Grounded models search the web before they recommend anything, usually with different words than your buyer used. We capture those searches from Gemini, OpenAI, and Claude so you know which queries your pages have to win.",
-    panel: {
-      head: "Buyer asked: \u201cbest CRM for a small agency\u201d",
-      rows: [
-        { main: "CRM for agencies under 20 people pricing", sub: "Gemini searched" },
-        { main: "best crm small marketing agency 2026 reviews", sub: "ChatGPT searched" },
-        { main: "agency CRM comparison client pipeline", sub: "Claude searched" },
-      ],
-    },
+    shot: { src: "/landing/dashboard-fan-out.webp", width: 1528, height: 738, alt: "A tracked question in the dashboard with its citation rate per engine and the three web searches the engines ran before answering." },
     example: "Buyer asks: \u201cbest CRM for a small agency\u201d. Gemini searches: \u201cCRM for agencies under 20 people pricing\u201d.",
     link: { href: "/blog/what-is-query-fan-out", label: "What is query fan-out?" },
   },
@@ -90,14 +76,7 @@ const WEEKLY_FEATURES: {
     title: "Third-party pages to pitch, checked",
     short: "cited third-party pages fetched and checked for your brand and rivals",
     body: "We fetch the review sites and roundups AI cites most for your category and read the page. You get a list split into \u201cconfirmed missing\u201d and \u201calready mentions you\u201d, with the rivals each page names.",
-    panel: {
-      head: "Third-party pages AI cites for your category",
-      rows: [
-        { main: "reviewblog.example/best-crm-tools-2026", sub: "Names Competitor A and B", tag: "Missing", tone: "gap" },
-        { main: "saasguide.example/top-agency-software", sub: "Names Competitor A", tag: "Missing", tone: "gap" },
-        { main: "buyersdesk.example/crm-guide", sub: "Names you and Competitor B", tag: "On it", tone: "ok" },
-      ],
-    },
+    shot: { src: "/landing/dashboard-outreach.webp", width: 1592, height: 654, alt: "The sources list in the dashboard: third-party pages AI cited, the rivals each names, and whether the brand is verified on the page or confirmed missing." },
     example: "\u201cbest-crm-tools-2026 on a review blog: names Competitor A and B. Your brand: not on the page.\u201d",
   },
   {
@@ -106,13 +85,7 @@ const WEEKLY_FEATURES: {
     title: "The /vs/ pages you are missing",
     short: "the exact comparison pages to publish when rivals win head-to-head prompts",
     body: "When a rival wins comparison questions, or its own /vs/ page gets cited, the action plan names the page you should publish, the buyer questions it must answer, and a prompt you can hand to your coding agent.",
-    panel: {
-      head: "Pages to publish",
-      rows: [
-        { main: "/vs/competitor-a", sub: "Lost 4 of 5 head-to-head questions \u00b7 prompt ready", tag: "Publish", tone: "gap" },
-        { main: "/vs/competitor-b", sub: "Their /vs/ page is cited by 2 engines \u00b7 prompt ready", tag: "Publish", tone: "gap" },
-      ],
-    },
+    shot: { src: "/landing/dashboard-comparison-gap.webp", width: 1592, height: 798, alt: "An action in the dashboard: publish a /vs/ comparison page, with the evidence behind it and a button to copy a coding-agent prompt." },
     example: "\u201cPublish /vs/competitor-a. Answer: pricing, migration, and who each is better for.\u201d",
   },
 ];
@@ -152,10 +125,6 @@ const FIT: { who: string; verdict: string; tone: "yes" | "no"; body: string; lin
     body: "Local recommendations lean on your Google Business Profile and reviews. Start there; it is a different job from this one.",
   },
 ];
-
-// Illustrative weekly citation rates for the hero's dashboard preview.
-const TREND = [12, 14, 13, 18, 22, 21, 27, 31];
-const TREND_POINTS = TREND.map((v, i) => `${8 + i * 43.4},${92 - v * 2.4}`).join(" ");
 
 // What else is in the dashboard besides the weekly run.
 const ALSO: { title: string; body: string }[] = [
@@ -365,31 +334,19 @@ export default function HomePage() {
               </ul>
             </div>
 
-          <aside className="hero-sample" aria-label="Illustrative dashboard preview">
-            <div className="sample-masthead">
-              <span className="kicker">Your dashboard</span>
-              <span className="sample-badge">Illustrative sample</span>
-            </div>
-            <div className="sample-score">
-              <div><strong>31<span>%</span></strong><span className="sample-caption">Citation rate this week</span></div>
-              <p><b>Up from 12%</b><br />eight weekly runs ago</p>
-            </div>
-            <svg className="sample-trend" viewBox="0 0 320 96" role="img" aria-label="Illustrative chart: citation rate rising from 12% to 31% over eight weekly runs">
-              <line x1="8" y1="92" x2="312" y2="92" className="sample-trend-axis" />
-              <polyline points={TREND_POINTS} className="sample-trend-line" />
-              <circle cx={8 + 7 * 43.4} cy={92 - 31 * 2.4} r="4" className="sample-trend-dot" />
-            </svg>
-            <div className="sample-rankings" aria-label="Illustrative citation rates">
-              <div className="sample-ranking own"><span>Your brand</span><div className="sample-track"><span style={{ width: "31%" }} /></div><strong>31%</strong></div>
-              <div className="sample-ranking"><span>Competitor A</span><div className="sample-track"><span style={{ width: "64%" }} /></div><strong>64%</strong></div>
-              <div className="sample-ranking"><span>Competitor B</span><div className="sample-track"><span style={{ width: "41%" }} /></div><strong>41%</strong></div>
-            </div>
-            <div className="sample-takeaway">
-              <span className="kicker">New this week</span>
-              <p>Competitor A&rsquo;s /vs/your-brand page is now cited by Perplexity and Gemini on 3 of your questions.</p>
+          <figure className="hero-shot">
+            <img
+              src="/landing/dashboard-overview.webp"
+              width={1608}
+              height={1744}
+              alt="The dashboard overview for a demo brand: cited in 31% of tracked answers, up from 27% a week ago, with a chart of its citation rate against the leading competitor over eight weekly runs."
+              decoding="async"
+            />
+            <figcaption>
+              The dashboard, on a demo brand with invented data.{" "}
               <a href="#every-week">See what else is inside <span aria-hidden="true">↓</span></a>
-            </div>
-          </aside>
+            </figcaption>
+          </figure>
         </section>
 
         <section id="how-it-works" className="wrap">
@@ -440,7 +397,9 @@ export default function HomePage() {
           </h2>
           <p className="section-sub">
             A citation rate tells you that you&rsquo;re losing. These four tell
-            you to whom, on which pages, and what to publish next.
+            you to whom, on which pages, and what to publish next. The
+            screenshots are the real dashboard on a demo brand; its names and
+            numbers are invented.
           </p>
           <div className="features">
             {WEEKLY_FEATURES.map((f) => (
@@ -455,21 +414,9 @@ export default function HomePage() {
                     </Link>
                   ) : null}
                 </div>
-                <div className="panel" aria-label={`Illustrative dashboard view: ${f.kicker}`}>
-                  <div className="sample-masthead">
-                    <span className="panel-head">{f.panel.head}</span>
-                    <span className="sample-badge">Illustrative</span>
-                  </div>
-                  <ul>
-                    {f.panel.rows.map((r) => (
-                      <li key={r.main}>
-                        <span className="panel-main">{r.main}</span>
-                        <span className="panel-sub">{r.sub}</span>
-                        {r.tag ? <span className={`panel-tag panel-${r.tone}`}>{r.tag}</span> : null}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+                <figure className="shot">
+                  <img src={f.shot.src} width={f.shot.width} height={f.shot.height} alt={f.shot.alt} loading="lazy" decoding="async" />
+                </figure>
               </article>
             ))}
           </div>
@@ -852,32 +799,13 @@ export default function HomePage() {
         .report-providers li { display: flex; align-items: center; gap: 8px; min-height: 36px; }
         .provider-logo { display: block; width: 20px; height: 20px; flex: 0 0 20px; }
         .report-providers strong { font-family: var(--font-display); font-size: 18px; font-weight: 500; }
-        .hero-sample { grid-column: 2; grid-row: 1; background: var(--paper); border: 1px solid var(--line); border-top: 3px solid var(--accent); border-radius: 3px; padding: 28px; box-shadow: 8px 8px 0 var(--soft); }
+        .hero-shot { grid-column: 2; grid-row: 1; margin: 0; }
+        .hero-shot img, .shot img { display: block; width: 100%; height: auto; background: var(--paper); border: 1px solid var(--line); border-top: 3px solid var(--accent); border-radius: 3px; }
+        .hero-shot img { box-shadow: 8px 8px 0 var(--soft); }
+        .hero-shot figcaption { font-size: 13px; color: var(--muted); margin-top: 18px; }
+        .shot { margin: 0; }
         .sample-masthead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
         .sample-badge { color: var(--muted); font-size: 12px; }
-        .sample-question { font-family: var(--font-display); font-size: 28px; line-height: 1.2; margin: 24px 0; color: var(--ink); }
-        .sample-score { display: flex; align-items: flex-end; gap: 24px; padding-bottom: 24px; border-bottom: 1px solid var(--line); }
-        .sample-score strong { display: block; font-family: var(--font-display); font-size: 68px; line-height: 1; font-weight: 500; letter-spacing: -.04em; color: var(--accent); }
-        .sample-score strong span { font-size: 36px; margin-left: 4px; }
-        .sample-caption { display: block; color: var(--muted); font-size: 13px; margin-top: 8px; }
-        .sample-score p { font-size: 13px; color: var(--muted); margin: 0 0 2px; line-height: 1.5; }
-        .sample-score b { font-weight: 500; color: var(--loss); }
-        .sample-score { margin-top: 20px; padding-bottom: 16px; border-bottom: 0; }
-        .sample-score b { color: var(--accent); }
-        .sample-trend { display: block; width: 100%; height: auto; border-bottom: 1px solid var(--line); padding-bottom: 20px; }
-        .sample-trend-axis { stroke: var(--line); stroke-width: 1; }
-        .sample-trend-line { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
-        .sample-trend-dot { fill: var(--accent); }
-        .sample-rankings { display: grid; gap: 16px; padding: 24px 0; }
-        .sample-ranking { display: grid; grid-template-columns: 108px 1fr 34px; gap: 12px; align-items: center; font-size: 14px; color: var(--muted); }
-        .sample-ranking strong { color: var(--ink); font-variant-numeric: tabular-nums; text-align: right; font-weight: 500; }
-        .sample-ranking.own > span { color: var(--accent); font-weight: 500; }
-        .sample-track { height: 7px; border-radius: 2px; background: var(--soft); overflow: hidden; }
-        .sample-track span { display: block; height: 100%; background: var(--accent-2); border-radius: 2px; }
-        .sample-ranking.own .sample-track span { background: var(--accent); }
-        .sample-takeaway { border-top: 1px solid var(--line); padding-top: 20px; }
-        .sample-takeaway p { font-size: 16px; line-height: 1.5; margin: 8px 0; }
-        .sample-takeaway a { display: inline-flex; align-items: center; gap: 12px; min-height: 44px; font-size: 14px; font-weight: 500; }
 
         .section-headline {
           font-size: 44px;
@@ -928,15 +856,6 @@ export default function HomePage() {
         }
         .feature h3 { font-size: 26px; line-height: 1.15; margin: 10px 0 12px; }
         .feature p { color: var(--muted); font-size: 16px; line-height: 1.6; margin: 0 0 10px; }
-        .panel { background: var(--paper); border: 1px solid var(--line); border-top: 3px solid var(--accent); border-radius: 3px; padding: 18px 20px 6px; }
-        .panel-head { font-family: var(--font-display); font-size: 17px; line-height: 1.3; color: var(--ink); }
-        .panel ul { list-style: none; margin: 12px 0 0; padding: 0; }
-        .panel li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; row-gap: 2px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
-        .panel-main { grid-column: 1; font-size: 15px; font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
-        .panel-sub { grid-column: 1; font-size: 13px; color: var(--muted); }
-        .panel-tag { grid-column: 2; grid-row: 1 / span 2; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
-        .panel-new, .panel-ok { color: var(--accent); }
-        .panel-gap { color: var(--accent-2); }
         .feature-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; font-weight: 500; }
 
         .hero-start { margin: 0 0 12px; max-width: 480px; }
@@ -1050,15 +969,12 @@ export default function HomePage() {
             padding-top: 32px;
           }
           .hero-headline { font-size: clamp(36px, 8vw, 52px); }
-          .hero-text, .hero-sample, .report-providers { grid-column: 1; grid-row: auto; }
-          .hero-sample { order: 2; padding: 24px; margin-right: 8px; }
+          .hero-text, .hero-shot, .report-providers { grid-column: 1; grid-row: auto; }
+          .hero-shot { order: 2; margin-right: 8px; }
           .hero-text { order: 1; }
           .report-providers { order: 3; display: block; padding: 24px 0; }
           .report-providers > .kicker { max-width: none; }
           .report-providers ul { display: grid; margin-top: 16px; gap: 12px 20px; }
-          .sample-score { gap: 16px; }
-          .sample-question { font-size: 26px; }
-          .sample-ranking { grid-template-columns: 100px 1fr 34px; gap: 8px; }
           .hero-actions { flex-direction: column; align-items: flex-start; }
           .report-providers ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
           .btn-primary { width: 100%; text-align: center; }
