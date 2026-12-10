@@ -69,11 +69,13 @@ export default async function DashboardIndex() {
                 </Link>
                 <div className="brand-meta">
                   {series.length === 0
-                    ? "First run queued"
+                    ? b.cadence === "paused" && !b.next_run_at
+                      ? "AI tracking not set up"
+                      : "First run queued"
                     : `${series.length} run${series.length === 1 ? "" : "s"}`}
                   {b.next_run_at && b.cadence !== "paused"
                     ? ` · next ${longDate(b.next_run_at)}`
-                    : b.cadence === "paused"
+                    : b.cadence === "paused" && series.length > 0
                       ? " · paused"
                       : ""}
                 </div>

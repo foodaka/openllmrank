@@ -2,6 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { HostedConfigSchema, type HostedConfig } from "@openllmrank/shared/config";
 import { getBrand, getRunHistory } from "@/lib/dashboard-data";
+import { HOSTED_CAPS } from "@openllmrank/shared/config";
+import { brandWordFromSiteUrl, pickDraftQueries, type DraftQuery } from "@openllmrank/shared/gsc";
+import { getConnection, getLatestSnapshot, googleSearchAccess } from "@/lib/google-search";
 import { userClient } from "@/lib/supabase-server";
 import { brandFormFromConfig } from "@/lib/brand-writes";
 import { BrandForm } from "../../_components/brand-form";
@@ -54,26 +57,40 @@ export default async function BrandSettingsPage({
 
   const update = updateBrandAction.bind(null, brandId);
 
+  // A Google-only brand setting up AI tracking for the first time: the same
+  // head start the add-brand form gets, from the data already imported.
+  const firstSetup = !config;
+  let googleQueries: DraftQuery[] = [];
+  let googleSite: string | null = null;
+  if (firstSetup && (await googleSearchAccess(supabase)).enabled) {
+    const [connection, latest] = await Promise.all([getConnection(brandId), getLatestSnapshot(brandId)]);
+    googleSite = connection?.site_url ?? null;
+    if (latest && googleSite) {
+      googleQueries = pickDraftQueries(
+        latest.snapshot.queries.current.map((q) => ({ keys: [q.key], clicks: q.clicks, impressions: q.impressions, ctr: 0, position: q.position ?? undefined })),
+        brandWordFromSiteUrl(googleSite),
+      );
+    }
+  }
+
   return (
     <>
       <span className="kicker">{brand.name}</span>
-      <h1 className="standfirst">Brand settings.</h1>
+      <h1 className="standfirst">{firstSetup ? "Set up AI tracking." : "Brand settings."}</h1>
       <p className="sub">
-        Changes apply from the next run. Keep the questions stable if you want
-        the trend to stay comparable.
+        {firstSetup
+          ? "Tell us who you compete with and the questions your buyers ask. We ask five AI assistants every week and show who they cite. Tracking is $49 a month; your setup is saved either way."
+          : "Changes apply from the next run. Keep the questions stable if you want the trend to stay comparable."}
       </p>
       {error && ERRORS[error] && <p className="note" role="alert">{ERRORS[error]}</p>}
-      {!config && (
-        <p className="note">
-          This brand has no tracking configuration yet. Fill it in below to
-          include it in scheduled runs.
-        </p>
-      )}
 
       <BrandForm
         action={update}
         initial={brandFormFromConfig(brand, config)}
-        submitLabel="Save changes"
+        submitLabel={firstSetup ? "Save and start tracking" : "Save changes"}
+        websiteAssist={firstSetup}
+        google={firstSetup && googleSite && googleQueries.length > 0 ? { siteUrl: googleSite, queries: googleQueries, draft: false } : undefined}
+        maxPrompts={HOSTED_CAPS.max_prompts}
       />
 
       <hr className="rule" />

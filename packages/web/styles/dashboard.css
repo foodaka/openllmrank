@@ -1177,3 +1177,22 @@
   .gs-chart { overflow-x: auto; }
   .gs-chart > svg { min-width: 640px; }
 }
+
+/* Add a brand, started from Google Search Console (google-start.tsx). */
+.google-start { max-width: 620px; margin: 0 0 var(--space-lg); padding: var(--space-md) 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.google-start-head { display: flex; gap: 20px; align-items: center; justify-content: space-between; }
+.google-start-head p { margin: 6px 0; font-size: 18px; }
+.google-start-head .btn-secondary { flex-shrink: 0; display: inline-flex; align-items: center; min-height: 44px; padding: 10px 16px; border: 1px solid var(--accent); border-radius: var(--radius-sm, 4px); color: var(--accent); font-size: 15px; font-weight: 500; text-decoration: none; }
+.google-start-head .btn-secondary:hover { background: var(--soft); }
+.google-start-status { max-width: 620px; }
+.gs-tools a { color: var(--accent); }
+.google-queries { margin: 0 0 var(--space-lg); }
+.google-queries ul { list-style: none; padding: 0; margin: var(--space-sm) 0 0; border-top: 1px solid var(--line); }
+.google-queries li { display: flex; gap: 12px; align-items: center; min-height: 44px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.google-queries .google-query { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.google-queries small { color: var(--muted); white-space: nowrap; }
+.google-queries button { background: none; border: 0; padding: 0 4px; min-height: 32px; min-width: 52px; font: inherit; font-size: 14px; color: var(--accent); text-decoration: underline; cursor: pointer; }
+.google-queries button:disabled { color: var(--muted); text-decoration: none; cursor: default; }
+@media (max-width: 540px) { .google-start-head { align-items: stretch; flex-direction: column; gap: 12px; } }
+.google-only-compact { margin: var(--space-md) 0 0; font-size: 14px; }
+.google-only-compact .btn-text { padding-left: 0; }

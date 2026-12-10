@@ -13,6 +13,8 @@ export function WebsiteAssist({
   appliedNote = "Draft saved in this browser. Review your brand below and your questions in step 3.",
   editNote = "You can edit every question in step 3.",
   replaceNote = "Using this draft will replace your saved questions.",
+  sourceNote = "AI suggestions, based on your page—not measured search activity.",
+  autoStart = false,
 }: {
   website: string;
   onApply: (draft: WebsiteSuggestions) => void;
@@ -20,6 +22,10 @@ export function WebsiteAssist({
   appliedNote?: string;
   editNote?: string;
   replaceNote?: string;
+  /** Where the draft's questions come from. */
+  sourceNote?: string;
+  /** Draft once on load, for a website we already know (the Google start). */
+  autoStart?: boolean;
 }) {
   const [draft, setDraft] = useState<WebsiteSuggestions | null>(null);
   const [pending, setPending] = useState(false);
@@ -59,6 +65,15 @@ export function WebsiteAssist({
     }
   }
 
+  const started = useRef(false);
+  useEffect(() => {
+    if (!autoStart || started.current || !website.trim()) return;
+    started.current = true;
+    void generate();
+    // Once, on load: later edits to the website wait for the button.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return <section className="website-assist" aria-label="AI setup assistant">
     <div className="assist-heading">
       <div>
@@ -86,7 +101,7 @@ export function WebsiteAssist({
       </dl>
       <h3>Questions buyers might ask</h3>
       <ol>{draft.prompts.map((prompt, i) => <li key={i}>{prompt}</li>)}</ol>
-      <p className="assist-note">AI suggestions, based on your page—not measured search activity. Your existing brand details will be kept. {hasQuestions ? replaceNote : editNote}</p>
+      <p className="assist-note">{sourceNote} Your existing brand details will be kept. {hasQuestions ? replaceNote : editNote}</p>
       <div className="assist-actions">
         <button type="button" className="btn-primary" onClick={() => { onApply(draft); setDraft(null); setApplied(true); }}>Use this draft</button>
         <button type="button" className="btn-text" onClick={() => setDraft(null)}>Dismiss</button>

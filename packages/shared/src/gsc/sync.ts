@@ -15,6 +15,7 @@ import { fetchGscSnapshot, type GscSnapshot } from "./snapshot";
 
 export type GscConnectionRow = {
   id: string;
+  /** Always set here: a connection still waiting for its brand is never synced. */
   brand_id: string;
   user_id: string;
   site_url: string | null;

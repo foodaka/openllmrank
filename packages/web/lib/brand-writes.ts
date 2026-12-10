@@ -155,11 +155,14 @@ export async function recomputeAccountCadence(
   service: SupabaseClient,
   userId: string,
 ): Promise<"weekly" | "monthly"> {
+  // Like the scheduler: paused brands (billing on hold, or a Google-only
+  // brand with no AI tracking yet) don't count toward the weekly limit.
   const { count } = await service
     .from("brands")
     .select("id", { count: "exact", head: true })
     .eq("user_id", userId)
-    .is("archived_at", null);
+    .is("archived_at", null)
+    .neq("cadence", "paused");
   const cadence = effectiveCadence(count ?? 0, weeklyMaxBrands());
   const { error } = await service
     .from("brands")
@@ -206,16 +209,79 @@ export async function createBrand(args: {
   return { ok: true, brandId: data.id as string };
 }
 
+/** Free Google-only brands an account without a subscription can hold. */
+export const FREE_GOOGLE_BRANDS = 3;
+
+/** "sc-domain:acme-labs.com" → "Acme Labs": a starting name the owner can change. */
+export function brandNameFromWord(word: string): string {
+  return word
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+}
+
+/**
+ * A brand with Google Search data only: no questions, no competitors, no
+ * runs, and no subscription needed. It costs us nothing to keep (cadence
+ * stays 'paused', config_jsonb null, so the scheduler never sees it) and
+ * becomes a tracked brand when its settings form is filled in.
+ * The caller attaches the Search Console connection.
+ */
+export async function createGoogleBrand(args: {
+  user: SupabaseClient;
+  service: SupabaseClient;
+  userId: string;
+  name: string;
+  website: string;
+}): Promise<BrandWriteResult> {
+  const accountId = (await sharedAccountOwner(args.user)) ?? args.userId;
+  const name = args.name.trim().replace(/\s+/g, " ").slice(0, 120);
+  const website = normalizeWebsite(args.website);
+  if (!name || !website) {
+    return { ok: false, status: 400, code: "invalid", message: "A brand needs a name and a website." };
+  }
+  if (!(await hasActiveSubscription(args.user, accountId))) {
+    const { count } = await args.service
+      .from("brands")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", accountId)
+      .is("archived_at", null)
+      .is("config_jsonb", null);
+    if ((count ?? 0) >= FREE_GOOGLE_BRANDS) {
+      return {
+        ok: false,
+        status: 402,
+        code: "free_limit",
+        message: `The free plan covers ${FREE_GOOGLE_BRANDS} Google-only brands. Subscribe to add more.`,
+      };
+    }
+  }
+  const { data, error } = await args.service
+    .from("brands")
+    .insert({ user_id: accountId, name, website })
+    .select("id")
+    .single();
+  if (error || !data) {
+    return { ok: false, status: 500, code: "db", message: error?.message ?? "insert failed" };
+  }
+  return { ok: true, brandId: data.id as string };
+}
+
 export async function updateBrand(args: {
   user: SupabaseClient;
   service: SupabaseClient;
   brandId: string;
   input: BrandFormInput;
-}): Promise<BrandWriteResult | { ok: false; status: 400; code: "invalid"; errors: BrandFormErrors }> {
+}): Promise<
+  | { ok: true; brandId: string; tracking: "unchanged" | "started" | "needs_subscription" }
+  | Extract<BrandWriteResult, { ok: false }>
+  | { ok: false; status: 400; code: "invalid"; errors: BrandFormErrors }
+> {
   // RLS: a brand outside the caller's accounts reads as absent.
   const { data: owned } = await args.user
     .from("brands")
-    .select("id,user_id,archived_at")
+    .select("id,user_id,archived_at,cadence,config_jsonb")
     .eq("id", args.brandId)
     .maybeSingle();
   if (!owned || owned.archived_at) {
@@ -236,7 +302,24 @@ export async function updateBrand(args: {
     .eq("id", args.brandId)
     .eq("user_id", owned.user_id);
   if (error) return { ok: false, status: 500, code: "db", message: error.message };
-  return { ok: true, brandId: args.brandId };
+
+  // First tracking setup for a brand that had none (a Google-only brand):
+  // with a subscription the first run is due now; without one the saved
+  // setup waits, and the Stripe webhook starts it when they subscribe.
+  if (owned.config_jsonb !== null || owned.cadence !== "paused") {
+    return { ok: true, brandId: args.brandId, tracking: "unchanged" };
+  }
+  if (!(await hasActiveSubscription(args.user, owned.user_id as string))) {
+    return { ok: true, brandId: args.brandId, tracking: "needs_subscription" };
+  }
+  const { error: startError } = await args.service
+    .from("brands")
+    .update({ cadence: "weekly", next_run_at: new Date().toISOString() })
+    .eq("id", args.brandId)
+    .eq("user_id", owned.user_id);
+  if (startError) return { ok: false, status: 500, code: "db", message: startError.message };
+  await recomputeAccountCadence(args.service, owned.user_id as string);
+  return { ok: true, brandId: args.brandId, tracking: "started" };
 }
 
 export async function archiveBrand(args: {
