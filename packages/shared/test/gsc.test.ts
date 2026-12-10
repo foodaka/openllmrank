@@ -3,6 +3,10 @@ import { randomBytes } from "node:crypto";
 import {
   GscClient,
   GscError,
+  NEW_BRAND_STATE,
+  brandWordFromSiteUrl,
+  pickDraftQueries,
+  websiteFromSiteUrl,
   addDays,
   aiPageRows,
   buildAuthUrl,
@@ -348,5 +352,46 @@ describe("untrusted query text", () => {
     expect(keys).toHaveLength(2);
     expect(new Set(keys).size).toBe(2);
     for (const k of keys) expect(k).toMatch(/^gsc:striking:[0-9a-f]{16}$/);
+  });
+});
+
+describe("starting a brand from Search Console", () => {
+  test("website and brand word from a property", () => {
+    expect(websiteFromSiteUrl("sc-domain:acme.com")).toBe("https://acme.com");
+    expect(websiteFromSiteUrl("https://www.acme.com/blog/")).toBe("https://www.acme.com");
+    expect(websiteFromSiteUrl("nonsense")).toBeNull();
+    expect(brandWordFromSiteUrl("sc-domain:acme.com")).toBe("acme");
+    expect(brandWordFromSiteUrl("https://www.acme.com/")).toBe("acme");
+    expect(brandWordFromSiteUrl("sc-domain:app.acme.co.uk")).toBe("acme");
+  });
+
+  test("picks non-branded searches, questions first, without near-duplicates", () => {
+    const row = (q: string, impressions: number) => ({ keys: [q], clicks: 1, impressions, ctr: 0, position: 8 });
+    const picked = pickDraftQueries(
+      [
+        row("acme crm login", 9000),
+        row("crm software", 5000),
+        row("best crm for startups", 800),
+        row("best crm for startups 2026", 700),
+        row("what is the best crm for a small sales team", 300),
+        row("rare thing", 2),
+        row("line\nbreak crm tool", 50),
+      ],
+      "acme",
+    );
+    expect(picked.map((p) => p.query)).toEqual([
+      "best crm for startups",
+      "what is the best crm for a small sales team",
+      "crm software",
+      "line break crm tool",
+    ]);
+    expect(picked[0]!.questionShaped).toBe(true);
+    expect(picked[2]!.questionShaped).toBe(false);
+    expect(pickDraftQueries([row("a b c d", 10), row("e f g h", 9)], "acme", 1)).toHaveLength(1);
+  });
+
+  test("the add-brand flow's OAuth state round-trips", () => {
+    const state = { brandId: NEW_BRAND_STATE, userId: "u1", nonce: "n", exp: Math.floor(Date.now() / 1000) + 60 };
+    expect(decodeState(encodeState(state, "secret"), "secret")?.brandId).toBe("new");
   });
 });

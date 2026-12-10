@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { HOSTED_CAPS, HostedConfigSchema } from "@openllmrank/shared/config";
 import { rankSitesForWebsite, type GscSite, type TrackedQuestion } from "@openllmrank/shared/gsc";
@@ -94,7 +95,17 @@ export default async function GoogleSearchPage({
   }
 
   const origin = process.env.NEXT_PUBLIC_SITE_ORIGIN ?? "http://localhost:3000";
+  // A brand started from Google lands here while its first import runs.
+  const importing = connection?.status === "active" && !latest && !connection.last_sync_error;
   return (
+    <>
+    {importing && <meta httpEquiv="refresh" content="20" />}
+    {connection && !configRow.data?.config_jsonb && metrics.length === 0 && (
+      <p className="note" role="status">
+        This is Google&apos;s side. To see who ChatGPT and the other AI assistants cite for these searches,{" "}
+        <Link href={`/dashboard/${brand.id}/settings`}>set up AI tracking</Link>.
+      </p>
+    )}
     <GoogleSearchView
       brand={{ id: brand.id, name: brand.name, website: brand.website }}
       configured={googleSearchConfigured(origin)}
@@ -108,5 +119,6 @@ export default async function GoogleSearchPage({
       chatEnabled={Boolean(process.env.OPENAI_API_KEY)}
       initialTab={query.tab ?? null}
     />
+    </>
   );
 }
