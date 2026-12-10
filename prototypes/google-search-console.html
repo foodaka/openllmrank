@@ -1,0 +1,650 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype · Google Search (Search Console) · openllmrank</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#fbf8f0;--ink:#241f19;--muted:#756c60;--line:#e3d8c6;--soft:#f2eadc;
+  --accent:#376b5b;--accent-2:#b86b2b;--win:#476f53;--loss:#9f3a21;
+  --font-display:"Fraunces",Georgia,"Times New Roman",serif;
+  --font-body:"DM Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  --radius-sm:3px;--radius-md:7px;--radius-pill:999px;
+  --space-xs:4px;--space-sm:8px;--space-md:16px;--space-lg:28px;--space-xl:48px;--space-xxl:96px;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--font-body);font-size:16px;line-height:1.48}
+a{color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+
+/* prototype-only banner */
+.proto{background:var(--ink);color:var(--paper);font-size:13px;padding:8px 16px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.proto b{letter-spacing:.11em;text-transform:uppercase;font-size:11px}
+.proto button{font:inherit;font-size:13px;background:transparent;color:var(--paper);border:1px solid #5a5147;border-radius:var(--radius-sm);padding:3px 10px;cursor:pointer}
+.proto button[aria-pressed="true"]{background:var(--paper);color:var(--ink)}
+
+/* shell */
+.dash-shell{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh}
+.dash-sidebar{position:sticky;top:0;align-self:start;height:100vh;border-right:1px solid var(--line);padding:var(--space-lg) var(--space-md);display:flex;flex-direction:column;gap:var(--space-lg)}
+.wordmark{font-family:var(--font-display);font-size:22px;font-weight:600;text-decoration:none;color:var(--ink);display:flex;gap:8px;align-items:center}
+.wordmark i{font-style:normal;color:var(--accent);font-size:28px;line-height:1}
+.dash-switcher select{width:100%;min-height:40px;background:var(--soft);border:1px solid var(--line);border-radius:var(--radius-md);padding:0 10px;font:inherit}
+.dash-switcher p{margin:4px 2px 0;font-size:13px;color:var(--muted)}
+.dash-group{margin:0 0 var(--space-xs);padding:0 var(--space-sm);font-size:12px;font-weight:700;letter-spacing:.11em;text-transform:uppercase;color:var(--accent)}
+.dash-sections ul{list-style:none;padding:0;margin:0 0 var(--space-md)}
+.dash-sections a{display:flex;align-items:center;justify-content:space-between;min-height:40px;padding:0 var(--space-sm);border-radius:var(--radius-sm);text-decoration:none;color:var(--muted);font-size:15px}
+.dash-sections a:hover{background:var(--soft);color:var(--ink)}
+.dash-sections a[aria-current="page"]{background:var(--soft);color:var(--ink);font-weight:600}
+.new{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--accent-2)}
+
+.dash-wrap{min-width:0;width:100%;max-width:1040px;margin:0 auto;padding:var(--space-lg) var(--space-lg) var(--space-xxl)}
+.kicker{font-size:12px;font-weight:700;letter-spacing:.11em;text-transform:uppercase;color:var(--accent)}
+.standfirst{font-family:var(--font-display);font-size:40px;line-height:1.06;font-weight:500;letter-spacing:-.018em;margin:var(--space-sm) 0 var(--space-md);max-width:22ch;text-wrap:balance}
+.standfirst .up{color:var(--win)} .standfirst em{font-style:normal;color:var(--accent-2)}
+.sub{color:var(--muted);margin:0 0 var(--space-lg);max-width:62ch}
+.meta-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:var(--space-lg)}
+.chip{font-size:13px;background:var(--soft);border:1px solid var(--line);border-radius:var(--radius-sm);padding:4px 10px;color:var(--muted)}
+.chip b{color:var(--ink);font-weight:600}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:var(--radius-md);overflow:hidden}
+.seg button{font:inherit;font-size:13px;border:0;background:none;padding:6px 12px;min-height:32px;color:var(--muted);cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+
+/* stats: hairline-ruled, not cards */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin-bottom:var(--space-lg)}
+.stat{padding:var(--space-md) var(--space-md) var(--space-md) 0}
+.stat+.stat{border-left:1px solid var(--line);padding-left:var(--space-md)}
+.stat .label{font-size:13px;color:var(--muted)}
+.stat .value{font-family:var(--font-display);font-size:32px;line-height:1.1;font-variant-numeric:tabular-nums}
+.stat .delta{font-size:13px;font-variant-numeric:tabular-nums}
+.up{color:var(--win)} .down{color:var(--loss)} .flat{color:var(--muted)}
+
+/* chart */
+.chart-block{margin-bottom:var(--space-xl)}
+.chart-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.chart-head h3{font-family:var(--font-display);font-weight:500;font-size:22px;margin:0}
+.chart-head p{margin:0;font-size:13px;color:var(--muted)}
+.chart{position:relative}
+.chart svg{display:block;width:100%;height:auto;overflow:visible}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--paper);font-size:13px;padding:6px 10px;border-radius:var(--radius-sm);white-space:nowrap;opacity:0;transition:opacity .12s;font-variant-numeric:tabular-nums;z-index:5}
+.tip b{font-weight:600}
+
+/* tabs */
+.ws-tabs{display:flex;gap:24px;border-bottom:1px solid var(--line);margin-bottom:var(--space-lg);overflow-x:auto}
+.ws-tab{background:none;border:0;border-bottom:2px solid transparent;padding:12px 0;min-height:44px;font:inherit;font-size:15px;font-weight:500;color:var(--muted);white-space:nowrap;cursor:pointer;display:flex;gap:8px;align-items:center}
+.ws-tab[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--ink)}
+.ws-tab-count{font-size:12px;font-variant-numeric:tabular-nums;background:var(--soft);color:var(--muted);padding:1px 7px;border-radius:var(--radius-sm)}
+.ws-tab[aria-selected="true"] .ws-tab-count{background:var(--accent);color:var(--paper)}
+.panel[hidden]{display:none}
+
+/* opportunities */
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:var(--space-md)}
+.filters button{font:inherit;font-size:13px;background:none;border:1px solid var(--line);border-radius:var(--radius-pill);padding:4px 12px;min-height:32px;color:var(--muted);cursor:pointer}
+.filters button[aria-pressed="true"]{border-color:var(--ink);color:var(--ink);background:var(--soft)}
+.opps{list-style:none;margin:0;padding:0;counter-reset:opp}
+.opp{display:grid;grid-template-columns:44px 1fr auto;gap:var(--space-md);padding:var(--space-lg) 0;border-top:1px solid var(--line)}
+.opp::before{counter-increment:opp;content:counter(opp,decimal-leading-zero);font-family:var(--font-display);font-size:24px;color:var(--muted);line-height:1}
+.opp .type{font-size:12px;font-weight:700;letter-spacing:.11em;text-transform:uppercase;color:var(--accent)}
+.opp .type.ai{color:var(--accent-2)}
+.opp h4{font-family:var(--font-display);font-weight:500;font-size:22px;line-height:1.2;margin:4px 0 8px}
+.opp .evidence{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}
+.opp .evidence span{font-size:13px;background:var(--soft);border-radius:var(--radius-sm);padding:2px 8px;font-variant-numeric:tabular-nums}
+.opp .why{margin:0 0 10px;max-width:64ch}
+.opp .do{margin:0;padding-left:18px;max-width:64ch}
+.opp .do li{margin-bottom:4px}
+.opp .side{text-align:right;min-width:150px}
+.opp .gain{font-family:var(--font-display);font-size:26px;font-variant-numeric:tabular-nums;line-height:1}
+.opp .gain-l{font-size:12px;color:var(--muted);margin-bottom:12px}
+.btn{font:inherit;font-weight:600;font-size:14px;background:var(--accent);color:var(--paper);border:0;border-radius:var(--radius-md);padding:10px 16px;min-height:40px;cursor:pointer}
+.btn.ghost{background:none;color:var(--accent);border:1px solid var(--line);font-weight:500}
+.btn+.btn{margin-top:6px}
+.side .btn{display:block;width:100%}
+.added{font-size:13px;color:var(--win)}
+
+/* google AI block */
+.gai{border-top:3px solid var(--accent-2);padding-top:var(--space-md);margin-bottom:var(--space-xl)}
+.gai h3{font-family:var(--font-display);font-weight:500;font-size:26px;line-height:1.15;margin:6px 0 6px;max-width:34ch}
+.gai p{color:var(--muted);margin:0 0 var(--space-md);max-width:70ch;font-size:15px}
+.stats-3{grid-template-columns:repeat(3,1fr);margin-bottom:var(--space-sm)}
+/* what moved */
+.moved{margin-bottom:var(--space-xl)}
+.moved h3{font-family:var(--font-display);font-weight:500;font-size:22px;margin:0 0 var(--space-sm)}
+.moved-cols{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--space-lg);border-top:1px solid var(--line);padding-top:var(--space-sm)}
+.moved-l{font-size:12px;font-weight:700;letter-spacing:.11em;text-transform:uppercase;margin:0 0 6px}
+.moved ol{list-style:none;margin:0;padding:0}
+.moved li{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+.moved li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.moved li b{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media (max-width:820px){.moved-cols,.stats-3{grid-template-columns:1fr}.stats-3 .stat+.stat{border-left:0;padding-left:0;border-top:1px solid var(--line)}}
+
+/* tables */
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);text-align:left;padding:8px 10px;border-bottom:1px solid var(--ink);white-space:nowrap}
+td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+td .url{color:var(--muted);font-size:13px}
+.pill{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:2px 7px;border-radius:var(--radius-sm);white-space:nowrap}
+.pill.sd{background:#e4ece8;color:var(--accent)}
+.pill.ctr{background:#f4e6d9;color:#8a4e1c}
+.pill.q{background:var(--soft);color:var(--ink)}
+.pill.brand{background:none;border:1px solid var(--line);color:var(--muted)}
+.minibar{display:inline-block;height:6px;border-radius:var(--radius-pill);background:var(--accent);vertical-align:middle;margin-right:6px}
+
+/* quadrant */
+.quad-legend{display:flex;gap:18px;font-size:13px;color:var(--muted);margin:8px 0 0;flex-wrap:wrap}
+.quad-legend span{display:inline-flex;gap:6px;align-items:center}
+.callout{background:var(--soft);border-left:3px solid var(--accent-2);padding:var(--space-md);border-radius:0 var(--radius-md) var(--radius-md) 0;margin:var(--space-lg) 0}
+.callout p{margin:0}
+.callout .kicker{color:var(--accent-2);display:block;margin-bottom:4px}
+
+/* empty / connect */
+.connect{max-width:640px}
+.connect ol{padding-left:20px}
+.connect li{margin-bottom:10px}
+.picker{border:1px solid var(--line);border-radius:var(--radius-md);margin:var(--space-md) 0}
+.picker label{display:flex;gap:12px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line);cursor:pointer}
+.picker label:last-child{border-bottom:0}
+.picker small{color:var(--muted);margin-left:auto}
+.fine{font-size:14px;color:var(--muted)}
+
+@media (max-width:820px){
+  .dash-shell{grid-template-columns:1fr}
+  .dash-sidebar{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}
+  .standfirst{font-size:32px}
+  .stats{grid-template-columns:1fr 1fr}
+  .stat:nth-child(3){border-left:0;padding-left:0}
+  .stat:nth-child(n+3){border-top:1px solid var(--line)}
+  .opp{grid-template-columns:1fr}
+  .opp::before{display:none}
+  .opp .side{text-align:left}
+  .hide-m{display:none}
+}
+</style>
+</head>
+<body data-palette="#376b5b,#b86b2b">
+
+<div class="proto" role="note">
+  <b>Prototype</b>
+  <span>Sample data shaped on openllmrank.io's real pages. Not wired to Google yet.</span>
+  <span style="margin-left:auto">State:</span>
+  <button type="button" data-state="connected" aria-pressed="true">Connected</button>
+  <button type="button" data-state="empty" aria-pressed="false">Not connected</button>
+</div>
+
+<div class="dash-shell">
+  <aside class="dash-sidebar">
+    <a class="wordmark" href="#"><i>“”</i>openllmrank</a>
+    <div class="dash-switcher">
+      <select aria-label="Brand"><option>OpenLLMRank</option><option>All brands</option></select>
+      <p>openllmrank.io</p>
+    </div>
+    <nav class="dash-sections" aria-label="Dashboard">
+      <p class="dash-group">Tracking</p>
+      <ul><li><a href="#">Overview</a></li><li><a href="#">Runs</a></li></ul>
+      <p class="dash-group">Research</p>
+      <ul>
+        <li><a href="#">Question research</a></li>
+        <li><a href="#" aria-current="page">Google Search <span class="new">New</span></a></li>
+      </ul>
+      <p class="dash-group">Brand</p>
+      <ul><li><a href="#">Settings</a></li></ul>
+    </nav>
+  </aside>
+
+  <main class="dash-wrap">
+
+  <!-- ============ CONNECTED ============ -->
+  <div id="state-connected">
+    <span class="kicker">Google Search · Nov 9 – Dec 6</span>
+    <h1 class="standfirst">openllmrank.io earned <span class="num">1,284</span> clicks from Google, <span class="up">up 38%</span>. <em>11 queries</em> are one push from page one.</h1>
+    <p class="sub">From Search Console for <b>sc-domain:openllmrank.io</b>, compared with the previous 28 days. Google holds back the most recent 2–3 days. Synced nightly, last at 04:12 today.</p>
+
+    <div class="meta-row">
+      <div class="seg" role="group" aria-label="Date range">
+        <button type="button" aria-pressed="false">7 days</button>
+        <button type="button" aria-pressed="true">28 days</button>
+        <button type="button" aria-pressed="false">3 months</button>
+        <button type="button" aria-pressed="false">12 months</button>
+      </div>
+      <div class="seg" role="group" aria-label="Branded queries" title="Uses Google’s own branded / non-branded split">
+        <button type="button" aria-pressed="false">All queries</button>
+        <button type="button" aria-pressed="true">Non-branded</button>
+      </div>
+      <span class="chip">Country <b>All</b></span>
+      <span class="chip">Device <b>All</b></span>
+    </div>
+
+    <section class="stats" aria-label="Totals">
+      <div class="stat"><div class="label">Clicks</div><div class="value">1,284</div><div class="delta up">▲ 38% vs 930</div></div>
+      <div class="stat"><div class="label">Impressions</div><div class="value">61.2k</div><div class="delta up">▲ 52% vs 40.3k</div></div>
+      <div class="stat"><div class="label">Click-through rate</div><div class="value">2.1%</div><div class="delta down">▼ 0.2 pts vs 2.3%</div></div>
+      <div class="stat"><div class="label">Average position</div><div class="value">14.6</div><div class="delta up">▲ 3.1 places vs 17.7</div></div>
+    </section>
+
+    <section class="gai" aria-labelledby="gai-h">
+      <div class="gai-head">
+        <div>
+          <span class="kicker" style="color:var(--accent-2)">Inside Google's AI answers</span>
+          <h3 id="gai-h">AI Overviews &amp; AI Mode showed openllmrank.io <span class="num">11.4k</span> times. <span class="num">96</span> of those turned into clicks.</h3>
+          <p>Google now reports this separately (Search Console “generative AI” scope, data since May 18, 2026). It covers pages, not queries, and Google gives no position for it.</p>
+        </div>
+      </div>
+      <div class="stats stats-3">
+        <div class="stat"><div class="label">AI impressions</div><div class="value">11.4k</div><div class="delta up">▲ 71% · 19% of all impressions</div></div>
+        <div class="stat"><div class="label">AI clicks</div><div class="value">96</div><div class="delta up">▲ 22% · 7% of all clicks</div></div>
+        <div class="stat"><div class="label">AI click-through</div><div class="value">0.8%</div><div class="delta flat">vs 2.1% across all of Google</div></div>
+      </div>
+      <p class="fine" style="margin:0">Next to this, your tracked runs show ChatGPT, Claude, Perplexity, Gemini and Grok. Together that's every major AI answer engine, and Google's numbers are measured, not sampled. <a href="#" data-jump="aiov">See it by page →</a></p>
+    </section>
+
+    <section class="chart-block" aria-labelledby="trend-h">
+      <div class="chart-head">
+        <h3 id="trend-h">Clicks per day</h3>
+        <p>Dotted lines mark the days a new page was published</p>
+      </div>
+      <div class="chart" id="trend"></div>
+    </section>
+
+    <section class="moved" aria-labelledby="moved-h">
+      <h3 id="moved-h">What moved</h3>
+      <div class="moved-cols">
+        <div>
+          <p class="moved-l up">Gained</p>
+          <ol>
+            <li><span>how to get mentioned in chatgpt</span><b class="up">+31</b></li>
+            <li><span>/vs/peec-ai</span><b class="up">+16</b></li>
+            <li><span>open source ai visibility tracker</span><b class="up">+14</b></li>
+          </ol>
+        </div>
+        <div>
+          <p class="moved-l down">Lost</p>
+          <ol>
+            <li><span>/blog/discovered-currently-not-indexed</span><b class="down">−87</b></li>
+            <li><span>what is aeo</span><b class="down">−6</b></li>
+            <li><span>/blog/ai-app-stack-2026</span><b class="down">−4</b></li>
+          </ol>
+        </div>
+        <div>
+          <p class="moved-l">New this week</p>
+          <ol>
+            <li><span>does chatgpt use google search</span><b class="flat">410 impr.</b></li>
+            <li><span>peec ai pricing</span><b class="flat">180 impr.</b></li>
+            <li><span>ai overview tracker free</span><b class="flat">96 impr.</b></li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <nav class="ws-tabs" role="tablist" aria-label="Google Search sections">
+      <button class="ws-tab" role="tab" aria-selected="true" data-tab="opps">What to do next <span class="ws-tab-count">7</span></button>
+      <button class="ws-tab" role="tab" aria-selected="false" data-tab="ai">Google vs AI answers <span class="ws-tab-count">12</span></button>
+      <button class="ws-tab" role="tab" aria-selected="false" data-tab="aiov">AI Overviews &amp; AI Mode <span class="ws-tab-count">31</span></button>
+      <button class="ws-tab" role="tab" aria-selected="false" data-tab="queries">Queries <span class="ws-tab-count">418</span></button>
+      <button class="ws-tab" role="tab" aria-selected="false" data-tab="pages">Pages <span class="ws-tab-count">46</span></button>
+    </nav>
+
+    <!-- OPPORTUNITIES -->
+    <section class="panel" id="panel-opps" role="tabpanel">
+      <div class="filters" role="group" aria-label="Filter opportunities">
+        <button type="button" aria-pressed="true" data-f="all">All 7</button>
+        <button type="button" aria-pressed="false" data-f="sd">Almost on page one · 3</button>
+        <button type="button" aria-pressed="false" data-f="ctr">Shown in AI answers · 1</button>
+        <button type="button" aria-pressed="false" data-f="ai">AI citations · 2</button>
+        <button type="button" aria-pressed="false" data-f="decline">Losing ground · 1</button>
+      </div>
+      <ol class="opps" id="opps"></ol>
+      <p class="fine">Ranked by the extra clicks each change could bring, estimated from impressions × the gap between your click-through rate and the typical rate at the target position. These are rough estimates.</p>
+    </section>
+
+    <!-- GOOGLE x AI -->
+    <section class="panel" id="panel-ai" role="tabpanel" hidden>
+      <div class="chart-head">
+        <h3>Where Google ranks you, and where AI answers cite you</h3>
+        <p>One point per tracked question matched to a Search Console query</p>
+      </div>
+      <div class="chart" id="quad"></div>
+      <div class="quad-legend">
+        <span><svg width="12" height="12"><circle cx="6" cy="6" r="5" fill="#376b5b"/></svg>Your site is cited by AI</span>
+        <span><svg width="12" height="12"><rect x="1" y="1" width="10" height="10" fill="#b86b2b"/></svg>A competitor is cited instead</span>
+      </div>
+      <div class="callout">
+        <span class="kicker">Only openllmrank shows this</span>
+        <p>Search Console shows how you do on Google. Your tracked runs show how often AI answers cite you. Putting the two together shows where good Google rankings aren't turning into AI citations, and the reverse.</p>
+      </div>
+      <table>
+        <thead><tr><th>Tracked question → closest Google query</th><th class="n">Google pos.</th><th class="n">AI citation</th><th>Gap</th></tr></thead>
+        <tbody id="ai-rows"></tbody>
+      </table>
+    </section>
+
+    <!-- AI OVERVIEWS -->
+    <section class="panel" id="panel-aiov" role="tabpanel" hidden>
+      <div class="chart-head" style="margin-bottom:12px">
+        <h3>Pages Google's AI answers show</h3>
+        <p>Google reports this by page only: no queries, no position</p>
+      </div>
+      <table>
+        <thead><tr><th>Page</th><th class="n">AI impr.</th><th class="n">AI clicks</th><th class="n hide-m">AI CTR</th><th class="n hide-m">Share of page's impr.</th><th class="hide-m">Other AI engines cite it</th></tr></thead>
+        <tbody id="aiov-rows"></tbody>
+      </table>
+      <div class="callout">
+        <span class="kicker">How to read this</span>
+        <p>A page Google's AI shows a lot but other AI engines never cite has a <b>reach problem</b>: get it onto the third-party pages those engines use. A page cited everywhere that gets few clicks is doing its job as a source. The answer is being read without a visit, so look at branded searches and signups, not clicks.</p>
+      </div>
+    </section>
+
+    <!-- QUERIES -->
+    <section class="panel" id="panel-queries" role="tabpanel" hidden>
+      <table>
+        <thead><tr><th>Query</th><th class="n">Clicks</th><th class="n">Impr.</th><th class="n hide-m">CTR</th><th class="n">Pos.</th><th class="n hide-m">Δ pos.</th><th class="hide-m">Flag</th></tr></thead>
+        <tbody id="q-rows"></tbody>
+      </table>
+    </section>
+
+    <!-- PAGES -->
+    <section class="panel" id="panel-pages" role="tabpanel" hidden>
+      <table>
+        <thead><tr><th>Page</th><th class="n">Clicks</th><th class="n">Impr.</th><th class="n hide-m">CTR</th><th class="n">Pos.</th><th class="hide-m">Cited by AI</th><th class="hide-m">Indexed</th></tr></thead>
+        <tbody id="p-rows"></tbody>
+      </table>
+    </section>
+  </div>
+
+  <!-- ============ NOT CONNECTED ============ -->
+  <div id="state-empty" hidden>
+    <div class="connect">
+      <span class="kicker">Google Search</span>
+      <h1 class="standfirst">See what Google already knows about openllmrank.io.</h1>
+      <p class="sub" style="color:var(--ink)">Connect Search Console and we'll put your Google rankings next to your AI citations: which queries are close to page one, which pages Google ranks but AI answers skip, and which real searches you should be tracking as questions.</p>
+      <ol>
+        <li><b>Sign in with Google</b> and leave the Search Console box checked. Read-only access to Search Console (<code>webmasters.readonly</code>). We can't change anything in your account.</li>
+        <li><b>Pick the property</b> that matches this brand's website.</li>
+        <li><b>We import 16 months of history</b>, then sync every night.</li>
+      </ol>
+      <button class="btn" type="button" id="fake-connect">Connect Google Search Console</button>
+      <div id="picker-wrap" hidden>
+        <p style="margin-top:var(--space-lg)"><b>Which property is openllmrank.io?</b></p>
+        <div class="picker" role="radiogroup">
+          <label><input type="radio" name="p" checked> sc-domain:openllmrank.io <small>Domain · best match</small></label>
+          <label><input type="radio" name="p"> https://openllmrank.io/ <small>URL prefix</small></label>
+          <label><input type="radio" name="p"> https://stepracers.com/ <small>URL prefix</small></label>
+        </div>
+        <button class="btn" type="button" data-state="connected">Use this property</button>
+      </div>
+      <p class="fine" style="margin-top:var(--space-lg)">You can disconnect anytime in Brand settings. Disconnecting deletes the stored token and the imported data.</p>
+    </div>
+  </div>
+
+  </main>
+</div>
+
+<script>
+/* ---------------- sample data ---------------- */
+const OPPS = [
+  {f:"ai", type:"Ranks on Google, AI cites a competitor", ai:true,
+   title:"You rank #2 for “open source ai visibility tracker”, but AI answers cite Profound’s comparison post in 7 of 10 runs.",
+   ev:["Google pos. 2.4","1,940 impr.","AI citation 18%","Profound cited 70%"],
+   why:"Google already trusts the page, so the content isn't the problem. AI answers pull from listicles and comparison pages, and you aren't in them.",
+   todo:["Pitch the 3 listicles AI answers cite most for this question (see Sources).","Add a comparison table with prices and a short FAQ answer to /vs/profound. Grounded models quote structured facts."],
+   gain:"+23 pts", gl:"possible AI citation lift"},
+  {f:"sd", type:"Almost on page one",
+   title:"“best ai search visibility tools” sits at position 11.3 with 6,800 impressions.",
+   ev:["pos. 11.3 → target 5","6,800 impr.","CTR 0.3%","/blog/best-ai-search-visibility-tools"],
+   why:"Position 11 is the top of page two. Moving to around 5 usually multiplies clicks by 8–10. Gemini also grounds on Google results, so a better Google rank tends to mean more Gemini citations.",
+   todo:["Update the title and H1 for 2026 and add a ‘Last tested’ date.","Link to it from the homepage and the 3 /vs/ pages (no internal links point to it today).","Add the 4 tools AI answers mention that your list leaves out: Peec, Otterly, Athena, Scrunch."],
+   gain:"+310", gl:"clicks / 28 days"},
+  {f:"sd", type:"Almost on page one",
+   title:"“how to get mentioned in chatgpt” at position 8.6. The query is up 3× this quarter.",
+   ev:["pos. 8.6","4,210 impr. ▲ 212%","CTR 1.1%"],
+   why:"Searches for this are growing fast and your page is already on page one, just low. A few places higher could more than double its clicks.",
+   todo:["Answer the question in the first 60 words (that's the snippet AI Overviews lift).","Add your own data: “we checked 4,000 ChatGPT answers…” from your runs. Nobody else ranking for this has first-party numbers."],
+   gain:"+140", gl:"clicks / 28 days"},
+  {f:"ctr", type:"Shown in AI answers, rarely clicked", ai:true,
+   title:"/blog/geo-vs-seo-vs-aeo ranks #3, but Google's AI answers soak up most of its views: 2,950 AI impressions, 11 clicks.",
+   ev:["pos. 3.1","CTR 0.9% (expected ~9%)","67% of impressions in AI Overviews/AI Mode","AI CTR 0.4%"],
+   why:"Search Console now shows this directly: two thirds of this page's Google impressions happen inside AI answers, where almost nobody clicks. The page is being used as a source; the question is whether the answer names you.",
+   todo:["Track “geo vs seo vs aeo” as a question so you can see whether the AI answer mentions openllmrank by name, not just links to you.","Put the brand in the quotable part: a one-line definition that includes “openllmrank measures this…”.","Rewrite the meta description to offer what a summary can't: the comparison chart or a free check."],
+   gain:"+95", gl:"clicks / 28 days"},
+  {f:"ai", type:"Real searches you aren't tracking", ai:true,
+   title:"9 long, question-style searches bring you impressions, but you don't track any of them as AI questions.",
+   ev:["e.g. “which sources does perplexity use for answers”","“does chatgpt use google search” (new this week)","1,120 impr. combined"],
+   why:"Long, question-shaped searches are the closest thing to what people type into ChatGPT. They're real demand for your brand, already proven on Google.",
+   todo:["Add them as tracked questions with one click. The next run will show who AI answers cite for each."],
+   gain:"9", gl:"questions to add", cta:"Track these 9 questions"},
+  {f:"sd", type:"Almost on page one",
+   title:"/vs/peec-ai ranks 12.8 for “peec ai alternative” and 4 related queries.",
+   ev:["pos. 12.8","2,300 impr.","5 queries"],
+   why:"Searches for ‘X alternative’ come from people ready to switch tools. They convert better than anything else on the site.",
+   todo:["Add a ‘Switching from Peec’ section with a price comparison.","Get it into the /alternatives hub page (it isn’t linked there)."],
+   gain:"+60", gl:"clicks / 28 days"},
+  {f:"decline", type:"Losing ground",
+   title:"/blog/discovered-currently-not-indexed lost 41% of its clicks while its position held.",
+   ev:["clicks 212 → 125","pos. 6.4 → 6.6","AI impressions 0 → 1,420"],
+   why:"Position didn't move, but Google started answering this in AI Overviews (1,420 AI impressions this period, none before). Your page is shown inside the answer, but searchers stop there.",
+   todo:["Add “discovered currently not indexed” as a tracked question to see who else the AI answer cites.","Refresh with 2026 screenshots and a step-by-step fix the summary can't fit."],
+   gain:"−87", gl:"clicks vs prior period", neg:true}
+];
+
+const QUAD = [ // [label, googlePos, aiRate(0-1), ownCited]
+  ["open source ai visibility tracker",2.4,.18,false],
+  ["openllmrank",1.1,.92,true],
+  ["ai visibility tracker cli",3.2,.64,true],
+  ["best ai search visibility tools",11.3,.08,false],
+  ["how to get mentioned in chatgpt",8.6,.04,false],
+  ["geo vs seo vs aeo",3.1,.22,false],
+  ["what is aeo",14.2,.02,false],
+  ["which sources do ai engines cite",4.7,.51,true],
+  ["profound alternatives",7.8,.12,false],
+  ["track brand mentions in perplexity",24,.41,true],
+  ["cheap profound alternative",31,.36,true],
+  ["ai search visibility report",18,.06,false]
+];
+
+const QUERIES = [
+  ["openllmrank",312,890,1.1,0,"brand"],
+  ["discovered currently not indexed",125,4100,6.6,-0.2,""],
+  ["open source ai visibility tracker",96,1940,2.4,1.8,""],
+  ["how to get mentioned in chatgpt",46,4210,8.6,4.1,"sd"],
+  ["ai visibility tracker cli",41,610,3.2,0.6,""],
+  ["geo vs seo vs aeo",35,3870,3.1,0.4,"ctr"],
+  ["profound alternatives",33,2140,7.8,2.2,"sd"],
+  ["which sources do ai engines cite",29,980,4.7,1.1,"q"],
+  ["best ai search visibility tools",20,6800,11.3,3.7,"sd"],
+  ["peec ai alternative",14,2300,12.8,5.0,"sd"],
+  ["what is aeo",9,5400,14.2,-1.3,"sd"],
+  ["does chatgpt use google search",6,410,9.9,0,"q"],
+  ["which sources does perplexity use for answers",4,290,10.4,0,"q"]
+];
+
+const PAGES = [
+  ["/","Home",341,2210,1.2,"Yes · 61%","Indexed"],
+  ["/blog/discovered-currently-not-indexed","Discovered, currently not indexed",125,4100,6.6,"No","Indexed"],
+  ["/blog/how-to-get-mentioned-in-chatgpt","How to get mentioned in ChatGPT",72,5050,8.1,"No","Indexed"],
+  ["/vs/profound","openllmrank vs Profound",58,2980,6.9,"Yes · 12%","Indexed"],
+  ["/blog/geo-vs-seo-vs-aeo","GEO vs SEO vs AEO",41,4400,3.4,"Yes · 22%","Indexed"],
+  ["/blog/best-ai-search-visibility-tools","Best AI search visibility tools",24,7300,11.0,"No","Indexed"],
+  ["/vs/peec-ai","openllmrank vs Peec AI",16,2410,12.6,"No","Indexed"],
+  ["/blog/state-of-ai-search-2026","State of AI search 2026",3,190,22.4,"Yes · 30%","Crawled, not indexed"],
+  ["/methodology","Methodology",2,60,19.0,"Yes · 44%","Indexed"]
+];
+
+const AIOV = [ // url, aiImpr, aiClicks, totalImpr, citedElsewhere
+  ["/blog/geo-vs-seo-vs-aeo",2950,11,4400,"Yes · 22%"],
+  ["/blog/how-to-get-mentioned-in-chatgpt",2210,24,5050,"No"],
+  ["/blog/discovered-currently-not-indexed",1420,9,4100,"No"],
+  ["/blog/which-sources-do-ai-engines-cite",1180,19,1390,"Yes · 51%"],
+  ["/",960,21,2210,"Yes · 61%"],
+  ["/blog/best-ai-search-visibility-tools",870,3,7300,"No"],
+  ["/vs/profound",640,6,2980,"Yes · 12%"],
+  ["/blog/what-is-aeo",590,1,5400,"No"]
+];
+
+/* ---------------- helpers ---------------- */
+const $ = (s, r=document) => r.querySelector(s);
+const fmt = n => n.toLocaleString("en-US");
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+/* ---------------- state toggle ---------------- */
+document.querySelectorAll("[data-state]").forEach(b => b.addEventListener("click", () => {
+  const s = b.dataset.state;
+  $("#state-connected").hidden = s !== "connected";
+  $("#state-empty").hidden = s !== "empty";
+  document.querySelectorAll(".proto [data-state]").forEach(x => x.setAttribute("aria-pressed", x.dataset.state === s));
+  if (s === "empty") $("#picker-wrap").hidden = true;
+}));
+$("#fake-connect").addEventListener("click", () => { $("#picker-wrap").hidden = false; });
+
+/* ---------------- segmented controls (visual only) ---------------- */
+document.querySelectorAll(".seg").forEach(g => g.addEventListener("click", e => {
+  if (e.target.tagName !== "BUTTON") return;
+  g.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b === e.target));
+}));
+
+/* ---------------- tabs ---------------- */
+document.querySelectorAll(".ws-tab").forEach(t => t.addEventListener("click", () => {
+  document.querySelectorAll(".ws-tab").forEach(x => x.setAttribute("aria-selected", x === t));
+  document.querySelectorAll(".panel").forEach(p => p.hidden = p.id !== "panel-" + t.dataset.tab);
+  if (t.dataset.tab === "ai") drawQuad();
+}));
+
+/* ---------------- opportunities ---------------- */
+function renderOpps(f) {
+  $("#opps").innerHTML = OPPS.filter(o => f === "all" || o.f === f).map(o => `
+    <li class="opp">
+      <div>
+        <span class="type ${o.ai ? "ai" : ""}">${esc(o.type)}</span>
+        <h4>${esc(o.title)}</h4>
+        <p class="evidence">${o.ev.map(e => `<span>${esc(e)}</span>`).join("")}</p>
+        <p class="why">${esc(o.why)}</p>
+        <ul class="do">${o.todo.map(t => `<li>${esc(t)}</li>`).join("")}</ul>
+      </div>
+      <div class="side">
+        <div class="gain ${o.neg ? "down" : ""}">${esc(o.gain)}</div>
+        <div class="gain-l">${esc(o.gl)}</div>
+        <button class="btn" type="button" data-add>${esc(o.cta || "Add to Actions")}</button>
+        <button class="btn ghost" type="button">Draft the fix with AI</button>
+      </div>
+    </li>`).join("");
+}
+renderOpps("all");
+$(".filters").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  document.querySelectorAll(".filters button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  renderOpps(b.dataset.f);
+});
+$("#opps").addEventListener("click", e => {
+  const b = e.target.closest("[data-add]"); if (!b) return;
+  b.outerHTML = `<p class="added">✓ Added to Actions</p>`;
+});
+
+/* ---------------- tables ---------------- */
+const FLAG = {sd:'<span class="pill sd">Almost page one</span>', ctr:'<span class="pill ctr">Low CTR</span>', q:'<span class="pill q">Question</span>', brand:'<span class="pill brand">Branded</span>'};
+$("#q-rows").innerHTML = QUERIES.map(([q,c,i,p,d,f]) => `
+  <tr><td>${esc(q)}</td><td class="n">${fmt(c)}</td><td class="n">${fmt(i)}</td>
+  <td class="n hide-m">${(c/i*100).toFixed(1)}%</td><td class="n">${p.toFixed(1)}</td>
+  <td class="n hide-m ${d>0?"up":d<0?"down":"flat"}">${d>0?"▲ "+d.toFixed(1):d<0?"▼ "+(-d).toFixed(1):"–"}</td>
+  <td class="hide-m">${FLAG[f]||""}</td></tr>`).join("");
+const maxC = Math.max(...PAGES.map(p => p[2]));
+$("#p-rows").innerHTML = PAGES.map(([u,t,c,i,p,ai,idx]) => `
+  <tr><td>${esc(t)}<br><span class="url">${esc(u)}</span></td>
+  <td class="n"><span class="minibar" style="width:${Math.max(3,c/maxC*60)}px"></span>${fmt(c)}</td>
+  <td class="n">${fmt(i)}</td><td class="n hide-m">${(c/i*100).toFixed(1)}%</td><td class="n">${p.toFixed(1)}</td>
+  <td class="hide-m">${ai.startsWith("Yes")?`<span class="up">${esc(ai)}</span>`:`<span class="flat">${esc(ai)}</span>`}</td>
+  <td class="hide-m">${idx==="Indexed"?`<span class="flat">${idx}</span>`:`<span class="down">⚠ ${esc(idx)}</span>`}</td></tr>`).join("");
+
+$("#aiov-rows").innerHTML = AIOV.map(([u,i,c,t,o]) => `<tr><td>${esc(u)}</td><td class="n">${fmt(i)}</td><td class="n">${c}</td>
+  <td class="n hide-m">${(c/i*100).toFixed(1)}%</td><td class="n hide-m"><span class="minibar" style="width:${Math.round(i/t*60)}px;background:var(--accent-2)"></span>${Math.round(i/t*100)}%</td>
+  <td class="hide-m">${o.startsWith("Yes")?`<span class="up">${esc(o)}</span>`:`<span class="down">${esc(o)}, reach gap</span>`}</td></tr>`).join("");
+document.querySelectorAll("[data-jump]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); const t = document.querySelector(`.ws-tab[data-tab="${a.dataset.jump}"]`); t.click(); t.scrollIntoView({behavior:"smooth",block:"start"}); }));
+const gapOf = (pos, ai) => pos <= 10 && ai < .3 ? ["AI gap","down"] : pos > 10 && ai >= .3 ? ["SEO gap","flat"] : pos <= 10 ? ["Winning both","up"] : ["Invisible in both","down"];
+$("#ai-rows").innerHTML = QUAD.slice().sort((a,b)=>a[1]-b[1]).map(([q,p,a]) => {
+  const [g,c] = gapOf(p,a);
+  return `<tr><td>${esc(q)}</td><td class="n">${p.toFixed(1)}</td><td class="n">${Math.round(a*100)}%</td><td class="${c}">${g}</td></tr>`;
+}).join("");
+
+/* ---------------- trend chart (single series) ---------------- */
+function drawTrend() {
+  const el = $("#trend"); const W = 960, H = 220, m = {t:12,r:12,b:28,l:40};
+  const days = 28; const pts = [];
+  let base = 33;
+  for (let i=0;i<days;i++){ base += (i===9?9:0)+(i===19?6:0); const v = Math.round(base + Math.sin(i*0.9)*5 + (i%7===5||i%7===6?-9:0) + i*0.35); pts.push(v); }
+  const start = new Date(2026,10,9);
+  const max = Math.ceil(Math.max(...pts)/20)*20;
+  const x = i => m.l + i*(W-m.l-m.r)/(days-1);
+  const y = v => m.t + (1-v/max)*(H-m.t-m.b);
+  const path = pts.map((v,i)=>(i?"L":"M")+x(i).toFixed(1)+","+y(v).toFixed(1)).join("");
+  const area = path + `L${x(days-1)},${y(0)}L${x(0)},${y(0)}Z`;
+  let grid = ""; for (let g=0; g<=max; g+=20) grid += `<line x1="${m.l}" x2="${W-m.r}" y1="${y(g)}" y2="${y(g)}" stroke="#e3d8c6" stroke-width="1"/><text x="${m.l-8}" y="${y(g)+4}" text-anchor="end" font-size="12" fill="#756c60">${g}</text>`;
+  let xl = ""; for (let i=0;i<days;i+=7){ const d=new Date(start); d.setDate(d.getDate()+i); xl += `<text x="${x(i)}" y="${H-8}" font-size="12" fill="#756c60" text-anchor="middle">${d.toLocaleDateString("en-US",{month:"short",day:"numeric"})}</text>`; }
+  const ev = [[9,"/vs/peec-ai published"],[19,"State of AI search published"]].map(([i,l]) => `<line x1="${x(i)}" x2="${x(i)}" y1="${m.t}" y2="${y(0)}" stroke="#756c60" stroke-dasharray="2 3"/><text x="${x(i)+5}" y="${m.t+10}" font-size="12" fill="#756c60">${l}</text>`).join("");
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Clicks per day, rising from about 30 to about 55 over 28 days">
+    ${grid}${xl}${ev}
+    <path d="${area}" fill="#376b5b" opacity=".08"/>
+    <path d="${path}" fill="none" stroke="#376b5b" stroke-width="2" stroke-linejoin="round"/>
+    <line id="xh" y1="${m.t}" y2="${y(0)}" stroke="#241f19" stroke-width="1" opacity="0"/>
+    <circle id="xd" r="4" fill="#376b5b" stroke="#fbf8f0" stroke-width="2" opacity="0"/>
+    <rect x="${m.l}" y="0" width="${W-m.l-m.r}" height="${H}" fill="transparent" id="hit"/>
+  </svg><div class="tip" id="ttip"></div>`;
+  const svg = el.querySelector("svg"), tip = $("#ttip");
+  svg.querySelector("#hit").addEventListener("mousemove", e => {
+    const r = svg.getBoundingClientRect(); const sx = (e.clientX - r.left) * W / r.width;
+    const i = Math.max(0, Math.min(days-1, Math.round((sx-m.l)/((W-m.l-m.r)/(days-1)))));
+    const d = new Date(start); d.setDate(d.getDate()+i);
+    svg.querySelector("#xh").setAttribute("x1",x(i)); svg.querySelector("#xh").setAttribute("x2",x(i)); svg.querySelector("#xh").setAttribute("opacity",.3);
+    const dot = svg.querySelector("#xd"); dot.setAttribute("cx",x(i)); dot.setAttribute("cy",y(pts[i])); dot.setAttribute("opacity",1);
+    tip.innerHTML = `${d.toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"})} · <b>${pts[i]} clicks</b>`;
+    tip.style.opacity = 1; tip.style.left = Math.min(x(i)*r.width/W + 10, r.width-170) + "px"; tip.style.top = (y(pts[i])*r.height/H - 36) + "px";
+  });
+  svg.querySelector("#hit").addEventListener("mouseleave", () => { tip.style.opacity = 0; svg.querySelector("#xh").setAttribute("opacity",0); svg.querySelector("#xd").setAttribute("opacity",0); });
+}
+drawTrend();
+
+/* ---------------- quadrant ---------------- */
+function drawQuad() {
+  const el = $("#quad"); if (el.dataset.done) return; el.dataset.done = 1;
+  const W = 960, H = 400, m = {t:20,r:20,b:44,l:56};
+  // x: Google position, log-ish scale, 1 left .. 40 right
+  const x = p => m.l + Math.log(p)/Math.log(40)*(W-m.l-m.r);
+  const y = a => m.t + (1-a)*(H-m.t-m.b);
+  const q = (x1,y1,x2,y2,label,anchor,tx,ty) => `<text x="${tx}" y="${ty}" font-size="13" font-weight="700" letter-spacing="1.2" fill="#756c60" text-anchor="${anchor}">${label}</text>`;
+  let s = `<rect x="${m.l}" y="${y(1)}" width="${x(10)-m.l}" height="${y(.3)-y(1)}" fill="#476f53" opacity=".06"/>
+    <rect x="${m.l}" y="${y(.3)}" width="${x(10)-m.l}" height="${y(0)-y(.3)}" fill="#b86b2b" opacity=".08"/>
+    <line x1="${x(10)}" x2="${x(10)}" y1="${m.t}" y2="${y(0)}" stroke="#e3d8c6"/>
+    <line x1="${m.l}" x2="${W-m.r}" y1="${y(.3)}" y2="${y(.3)}" stroke="#e3d8c6"/>
+    <line x1="${m.l}" x2="${W-m.r}" y1="${y(0)}" y2="${y(0)}" stroke="#241f19"/>
+    ${q(0,0,0,0,"WINNING BOTH","start",m.l+10,m.t+16)}
+    ${q(0,0,0,0,"AI GAP · RANKS BUT ISN’T CITED","start",m.l+10,y(0)-10)}
+    ${q(0,0,0,0,"SEO GAP · CITED BUT DOESN’T RANK","end",W-m.r-10,m.t+16)}
+    ${q(0,0,0,0,"INVISIBLE IN BOTH","end",W-m.r-10,y(0)-10)}`;
+  [1,3,10,20,40].forEach(p => s += `<text x="${x(p)}" y="${H-22}" font-size="12" fill="#756c60" text-anchor="middle">${p}</text>`);
+  s += `<text x="${(W)/2}" y="${H-4}" font-size="12" fill="#756c60" text-anchor="middle">Average Google position (left is better)</text>`;
+  [0,.25,.5,.75,1].forEach(a => s += `<text x="${m.l-8}" y="${y(a)+4}" font-size="12" fill="#756c60" text-anchor="end">${a*100}%</text>`);
+  s += `<text transform="translate(14 ${(H-m.b)/2}) rotate(-90)" font-size="12" fill="#756c60" text-anchor="middle">Share of AI answers citing you</text>`;
+  const labelled = new Set(["open source ai visibility tracker","best ai search visibility tools","geo vs seo vs aeo","openllmrank","track brand mentions in perplexity"]);
+  QUAD.forEach(([lab,p,a,own],i) => {
+    const cx = x(p), cy = y(a);
+    s += own
+      ? `<circle cx="${cx}" cy="${cy}" r="6" fill="#376b5b" stroke="#fbf8f0" stroke-width="2"/>`
+      : `<rect x="${cx-5.5}" y="${cy-5.5}" width="11" height="11" fill="#b86b2b" stroke="#fbf8f0" stroke-width="2"/>`;
+    if (labelled.has(lab)) s += `<text x="${cx+10}" y="${cy+4}" font-size="12" fill="#241f19">${esc(lab)}</text>`;
+    s += `<circle cx="${cx}" cy="${cy}" r="14" fill="transparent" data-i="${i}" class="qh"/>`;
+  });
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Scatter of tracked questions by Google position and AI citation rate">${s}</svg><div class="tip" id="qtip"></div>`;
+  const svg = el.querySelector("svg"), tip = $("#qtip");
+  svg.querySelectorAll(".qh").forEach(c => {
+    c.addEventListener("mouseenter", () => {
+      const [lab,p,a,own] = QUAD[c.dataset.i]; const r = svg.getBoundingClientRect();
+      tip.innerHTML = `<b>${esc(lab)}</b><br>Google pos. ${p.toFixed(1)} · AI cites you ${Math.round(a*100)}%${own?"":" · competitor cited"}`;
+      tip.style.opacity = 1;
+      const px = +c.getAttribute("cx")*r.width/W, py = +c.getAttribute("cy")*r.height/H;
+      tip.style.left = Math.min(px+12, r.width-260)+"px"; tip.style.top = (py-48)+"px";
+    });
+    c.addEventListener("mouseleave", () => tip.style.opacity = 0);
+  });
+}
+</script>
+</body>
+</html>

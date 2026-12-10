@@ -94,7 +94,7 @@ function reportData(): ReportData {
   };
 }
 
-function context(): ChatContext {
+function context(): ReturnType<typeof buildChatContext> {
   return buildChatContext({ data: reportData(), metrics: null, failedCalls: 1 });
 }
 

@@ -14,6 +14,9 @@ import { getRerunQuota } from "@/lib/rerun-quota";
 import { userClient } from "@/lib/supabase-server";
 import { buildSecondaryStandfirst } from "@/lib/trend-data";
 import { getBrandWorkspaceData } from "@/lib/workspace-data";
+import { computeGscInsights } from "@openllmrank/shared/gsc";
+import { getLatestSnapshot, googleSearchAccess } from "@/lib/google-search";
+import { insightsAsActions } from "@/lib/google-page-data";
 import { BrandWorkspace } from "../_components/brand-workspace";
 import { TrendChart } from "../_components/trend-chart";
 import { RateBars } from "../_components/rate-bars";
@@ -146,6 +149,22 @@ export default async function BrandDashboard({
   }
 
   const workspace = await getBrandWorkspaceData({ brand, metrics });
+
+  // Google Search (beta, google_search flag): Search Console insights join
+  // the Actions list and share its open/shipped/dismissed states.
+  if (workspace) {
+    const supabase = await userClient();
+    const google = await googleSearchAccess(supabase);
+    const latestGoogle = google.enabled ? await getLatestSnapshot(brand.id) : null;
+    if (latestGoogle) {
+      const insights = computeGscInsights({
+        snapshot: latestGoogle.snapshot,
+        brandName: brand.name,
+        trackedQuestions: workspace.questions.map((q) => ({ text: q.promptText, brandRate: q.brandRate, leader: q.leader })),
+      });
+      workspace.actions = [...workspace.actions, ...insightsAsActions(insights, workspace.actions.length + 1)];
+    }
+  }
 
   const previous = metrics.at(-2);
   const dir = previous
