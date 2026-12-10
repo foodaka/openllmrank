@@ -29,6 +29,10 @@ export const metadata: Metadata = {
 
 const FAQ: { q: string; a: string }[] = [
   {
+    q: "What is the difference between being cited and being mentioned by ChatGPT?",
+    a: "A citation is a linked source: ChatGPT searched the web and listed one of your pages under its answer. A mention is your brand name appearing in the answer text, with or without a link, and it can come from a third-party page such as a review site. You can be mentioned without being cited and cited without being recommended, so measure them separately.",
+  },
+  {
     q: "How do I get my brand mentioned in ChatGPT?",
     a: "Get your brand into the sources ChatGPT retrieves, state your value clearly enough that a model can quote it, and build third-party mentions so the model associates you with your category. Concretely: publish pages that answer your buyers' questions with a direct answer up front, use question-shaped headings and structured data, earn citations in reviews and roundups, and keep your content current. Then measure your citation rate across repeated prompts to confirm it's working.",
   },
@@ -99,14 +103,14 @@ export default function HowToGetMentionedInChatgptPost() {
         <span className="sep" aria-hidden>
           /
         </span>
-        <span>Get mentioned in ChatGPT</span>
+        <span>Get cited by ChatGPT</span>
       </nav>
 
-      <h1>How to Get Your Brand Mentioned in ChatGPT</h1>
-      <p className="post-meta">Updated July 2026 &middot; {post.readingTime}</p>
+      <h1>{post.title}</h1>
+      <p className="post-meta">Updated December 2026 &middot; {post.readingTime}</p>
 
       <p className="lede">
-        To get mentioned in ChatGPT, you need three things to line up: your
+        To get cited by ChatGPT, you need three things to line up: your
         brand has to be in the sources ChatGPT can retrieve, your content has to
         state your value clearly enough that a model can quote it without
         hedging, and the wider web has to associate your brand with your
@@ -115,6 +119,41 @@ export default function HowToGetMentionedInChatgptPost() {
       </p>
 
       <p><Link href="/sample-report.html">See a sample AI visibility report</Link> to understand how mentions and citations are measured, or <Link href="/check">check crawler access for free</Link>. Crawl access alone does not mean AI recommends your brand.</p>
+
+      <h2>Cited, Mentioned, Recommended: Three Different Things</h2>
+      <p>
+        People use these words as if they meant the same thing. They
+        don&rsquo;t, and the difference decides what you work on.
+      </p>
+      <ul>
+        <li>
+          <strong>Cited</strong> means ChatGPT lists one of your pages as a
+          source, with a link. It only happens when ChatGPT searches the web,
+          and it is earned page by page.
+        </li>
+        <li>
+          <strong>Mentioned</strong> means your brand name appears in the
+          answer. No link is needed, and the name can come from a page that
+          isn&rsquo;t yours, such as a review site or a roundup.
+        </li>
+        <li>
+          <strong>Recommended</strong> means you are named as an answer to the
+          buyer&rsquo;s question (&ldquo;the best option for a small team is
+          &hellip;&rdquo;), not just listed in passing.
+        </li>
+      </ul>
+      <p>
+        You can have one without the others. A brand can be recommended in an
+        answer whose sources are all third-party pages, and a page can be
+        cited in an answer that recommends a competitor. In our{" "}
+        <Link href="/blog/which-sources-do-ai-engines-cite">July 2026 study of
+        150 grounded answers</Link>, 149 returned web sources, and the
+        publisher listed most often was a review marketplace, not a vendor.
+        So for a buying question, the page that gets cited is often someone
+        else&rsquo;s page about you. Getting cited means making your own
+        pages worth quoting; getting recommended also means being on the
+        pages ChatGPT already trusts.
+      </p>
 
       <h2>First, How ChatGPT Decides What to Mention</h2>
       <p>

@@ -129,16 +129,18 @@ export const posts: BlogPost[] = [
   },
   {
     slug: "how-to-get-mentioned-in-chatgpt",
-    title: "How to Get Your Brand Mentioned in ChatGPT",
+    title: "How to Get Cited by ChatGPT (and Mentioned, and Recommended)",
     description:
-      "A practical, step-by-step guide to getting ChatGPT to recommend and cite your brand — how it retrieves and chooses sources, the content that gets quoted, and how to measure whether it's working.",
+      "A step-by-step guide to getting cited by ChatGPT: the difference between a citation, a mention and a recommendation, how ChatGPT picks its sources, the content it quotes, and how to measure whether it's working.",
     date: "2026-07-16",
-    dateModified: "2026-09-23",
-    readingTime: "10 min read",
+    dateModified: "2026-12-10",
+    readingTime: "11 min read",
     tags: ["ChatGPT", "AEO", "How-to", "AI Search"],
     keywords: [
-      "how to get mentioned in chatgpt",
+      "how to get cited by chatgpt",
       "get cited by chatgpt",
+      "how to get mentioned in chatgpt",
+      "how to get recommended by chatgpt",
       "rank in chatgpt",
       "chatgpt brand recommendations",
       "appear in chatgpt answers",
