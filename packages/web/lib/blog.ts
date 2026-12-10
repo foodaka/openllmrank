@@ -27,6 +27,26 @@ export interface BlogPost {
 
 export const posts: BlogPost[] = [
   {
+    slug: "what-is-query-fan-out",
+    title: "What Is Query Fan-Out? The Searches AI Runs Before It Recommends You",
+    description:
+      "Query fan-out is how AI search engines split one buyer question into several web searches before answering. Here's how it works in Google AI Mode, Gemini, ChatGPT, and Claude, how to see the real queries, and how to write pages that win them.",
+    date: "2026-12-10",
+    readingTime: "8 min read",
+    tags: ["AEO", "AI Search", "Query Fan-Out", "Fundamentals"],
+    keywords: [
+      "query fan-out",
+      "what is query fan-out",
+      "query fan out seo",
+      "google ai mode query fan-out",
+      "what does chatgpt search for",
+      "gemini webSearchQueries",
+      "ai search queries",
+      "fan-out queries",
+      "how ai search works",
+    ],
+  },
+  {
     slug: "state-of-ai-search-2026",
     title:
       "State of AI Search 2026: We Asked 5 AI Engines to Recommend Software",
@@ -270,17 +290,24 @@ const RELATED: Record<string, string[]> = {
     "which-sources-do-ai-engines-cite",
     "how-to-get-mentioned-in-chatgpt",
   ],
+  "what-is-query-fan-out": [
+    "which-sources-do-ai-engines-cite",
+    "how-to-get-mentioned-in-chatgpt",
+    "what-is-aeo",
+  ],
   "state-of-ai-search-2026": [
     "which-sources-do-ai-engines-cite",
     "how-to-get-mentioned-in-chatgpt",
     "best-ai-search-visibility-tools",
   ],
   "which-sources-do-ai-engines-cite": [
+    "what-is-query-fan-out",
     "state-of-ai-search-2026",
     "how-to-get-mentioned-in-chatgpt",
     "what-is-aeo",
   ],
   "what-is-aeo": [
+    "what-is-query-fan-out",
     "state-of-ai-search-2026",
     "geo-vs-seo-vs-aeo",
     "how-to-get-mentioned-in-chatgpt",
@@ -291,6 +318,7 @@ const RELATED: Record<string, string[]> = {
     "best-ai-search-visibility-tools",
   ],
   "how-to-get-mentioned-in-chatgpt": [
+    "what-is-query-fan-out",
     "what-is-aeo",
     "geo-vs-seo-vs-aeo",
     "best-ai-search-visibility-tools",

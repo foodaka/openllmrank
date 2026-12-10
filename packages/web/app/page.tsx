@@ -5,7 +5,7 @@ import { getAllPosts } from "../lib/blog";
 
 const HOME_TITLE = "How AI Recommends Your Brand vs. Competitors | OpenLLMRank";
 const HOME_DESCRIPTION =
-  "Open-source AI visibility benchmark. Measure how often AI search engines mention and cite your brand vs. competitors. Free CLI, or hosted reports from $49/mo.";
+  "Track how ChatGPT, Claude, Gemini, Perplexity, and Grok recommend your brand vs. competitors: citation rates, the exact searches AI runs, and which rival pages it started citing this week. Free snapshot; tracking from $49/mo.";
 
 export const metadata = {
   title: { absolute: HOME_TITLE },
@@ -35,6 +35,53 @@ const SITE_URL = "https://openllmrank.io";
 // from the only page Google has actually crawled — see the "Field notes"
 // section below for why that matters.
 const HOMEPAGE_POST_COUNT = 6;
+
+// The four signals weekly tracking adds on top of the citation rate. Rendered
+// as the "every week" section and mirrored into SoftwareApplication.featureList
+// so engines reading JSON-LD see the same claims. Examples are illustrative.
+const WEEKLY_FEATURES: {
+  id: string;
+  kicker: string;
+  title: string;
+  short: string;
+  body: string;
+  example: string;
+  link?: { href: string; label: string };
+}[] = [
+  {
+    id: "rival-notes",
+    kicker: "Rival notes",
+    title: "Which competitor pages AI started citing",
+    short: "a weekly diff of newly cited competitor pages and listicles",
+    body: "Each run is compared with the last one. New competitor pages, comparison pages, and listicles that started getting cited are listed in your dashboard and your weekly email.",
+    example: "\u201cCompetitor A\u2019s /vs/your-brand page is now cited by Perplexity and Gemini on 3 of your buying questions.\u201d",
+  },
+  {
+    id: "query-fan-out",
+    kicker: "Query fan-out",
+    title: "The exact searches AI ran before answering",
+    short: "the live web searches Gemini, OpenAI, and Claude ran for each prompt",
+    body: "Grounded models search the web before they recommend anything, usually with different words than your buyer used. We capture those searches from Gemini, OpenAI, and Claude so you know which queries your pages have to win.",
+    example: "Buyer asks: \u201cbest CRM for a small agency\u201d. Gemini searches: \u201cCRM for agencies under 20 people pricing\u201d.",
+    link: { href: "/blog/what-is-query-fan-out", label: "What is query fan-out?" },
+  },
+  {
+    id: "verified-outreach",
+    kicker: "Verified outreach list",
+    title: "Third-party pages to pitch, checked",
+    short: "cited third-party pages fetched and checked for your brand and rivals",
+    body: "We fetch the review sites and roundups AI cites most for your category and read the page. You get a list split into \u201cconfirmed missing\u201d and \u201calready mentions you\u201d, with the rivals each page names.",
+    example: "\u201cbest-crm-tools-2026 on a review blog: names Competitor A and B. Your brand: not on the page.\u201d",
+  },
+  {
+    id: "comparison-gaps",
+    kicker: "Comparison page gaps",
+    title: "The /vs/ pages you are missing",
+    short: "the exact comparison pages to publish when rivals win head-to-head prompts",
+    body: "When a rival wins comparison questions, or its own /vs/ page gets cited, the action plan names the page you should publish, the buyer questions it must answer, and a prompt you can hand to your coding agent.",
+    example: "\u201cPublish /vs/competitor-a. Answer: pricing, migration, and who each is better for.\u201d",
+  },
+];
 
 export default function HomePage() {
   const latestPosts = getAllPosts().slice(0, HOMEPAGE_POST_COUNT);
@@ -72,6 +119,7 @@ export default function HomePage() {
         operatingSystem: "Web",
         description:
           "Measures how often ChatGPT, Claude, Gemini, Perplexity, and Grok mention and cite your brand versus competitors, using grounded provider APIs.",
+        featureList: WEEKLY_FEATURES.map((f) => `${f.title}: ${f.short}`),
         publisher: { "@id": `${SITE_URL}/#organization` },
         offers: [
           {
@@ -153,9 +201,10 @@ export default function HomePage() {
               When buyers ask AI,<br />does your brand<br /><em>make the shortlist?</em>
             </h1>
             <p className="hero-sub">
-              See where your brand gets cited, who shows up instead, and
-              what to improve next. One clear report, backed by responses
-              and sources from five AI providers.
+              See where your brand gets cited, who shows up instead, the
+              exact searches AI runs before it answers, and which rival pages
+              it started citing this week. Backed by responses and sources
+              from five AI providers.
             </p>
             <p className="hero-actions">
               <Link href="/snapshot" className="btn-primary">
@@ -252,10 +301,37 @@ export default function HomePage() {
               <p>
                 Within fifteen minutes, an emailed editorial report tells you
                 where you&rsquo;re cited, where your competitors are cited
-                instead, and a prioritized action plan linked to the source
-                evidence we captured.
+                instead, which third-party pages to pitch, and a prioritized
+                action plan linked to the source evidence we captured.
               </p>
             </article>
+          </div>
+        </section>
+
+        <section id="every-week" className="wrap">
+          <hr className="rule" />
+          <span className="kicker">What tracking watches every week</span>
+          <h2 className="section-headline">
+            Not just a score. The reasons why.
+          </h2>
+          <p className="section-sub">
+            A citation rate tells you that you&rsquo;re losing. These four tell
+            you to whom, on which pages, and what to publish next.
+          </p>
+          <div className="features">
+            {WEEKLY_FEATURES.map((f) => (
+              <article key={f.id} id={f.id} className="feature">
+                <span className="kicker">{f.kicker}</span>
+                <h3>{f.title}</h3>
+                <p>{f.body}</p>
+                <p className="feature-example">{f.example}</p>
+                {f.link ? (
+                  <Link href={f.link.href} className="feature-link">
+                    {f.link.label} &rarr;
+                  </Link>
+                ) : null}
+              </article>
+            ))}
           </div>
         </section>
 
@@ -396,6 +472,37 @@ export default function HomePage() {
               API calls. We charge for the hosted version because most
               marketing leads can&rsquo;t (and shouldn&rsquo;t need to) run
               a CLI.
+            </dd>
+
+            <dt>Can I see what ChatGPT and Gemini actually search for?</dt>
+            <dd>
+              Yes. Before a grounded model answers, it runs its own web
+              searches &mdash; often several, worded differently from the
+              buyer&rsquo;s question. That is query fan-out. Gemini, OpenAI,
+              and Claude return those searches in their API responses, and we
+              store them with every answer, so the report shows the exact
+              queries behind each recommendation. Those are the queries your
+              pages need to rank for.{" "}
+              <Link href="/blog/what-is-query-fan-out">How query fan-out works</Link>.
+            </dd>
+
+            <dt>How do I know which competitor pages AI is citing?</dt>
+            <dd>
+              Every run records each source URL the engines cite. Weekly
+              tracking compares this run with the last and lists the rival
+              pages, comparison pages, and listicles that newly started
+              getting cited. That goes into the dashboard and the weekly
+              email, so you see a competitor&rsquo;s new page working before
+              it shows up in your pipeline.
+            </dd>
+
+            <dt>Which review sites and listicles should I pitch?</dt>
+            <dd>
+              The ones AI already cites for your category that don&rsquo;t
+              mention you. We fetch the top cited third-party pages and read
+              them, so the outreach list separates &ldquo;confirmed
+              missing&rdquo; from &ldquo;already mentions you&rdquo;. That
+              saves you emailing an editor about a page you&rsquo;re already on.
             </dd>
 
             <dt>What if my brand has zero citations?</dt>
@@ -556,6 +663,30 @@ export default function HomePage() {
           font-size: 16px;
         }
 
+        .features {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 0 48px;
+          margin-top: 16px;
+        }
+        .feature {
+          padding: 28px 0;
+          border-top: 1px solid var(--line);
+          scroll-margin-top: 24px;
+        }
+        .feature h3 { font-size: 24px; line-height: 1.15; margin: 10px 0 12px; }
+        .feature p { color: var(--muted); font-size: 16px; line-height: 1.6; margin: 0 0 14px; }
+        .feature .feature-example {
+          font-family: var(--font-display);
+          font-size: 17px;
+          line-height: 1.45;
+          color: var(--ink);
+          background: var(--soft);
+          border-left: 3px solid var(--accent-2);
+          padding: 12px 16px;
+        }
+        .feature-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; font-weight: 500; }
+
         .faq dt {
           font-family: var(--font-display);
           font-size: 22px;
@@ -643,6 +774,7 @@ export default function HomePage() {
           .section-headline { font-size: 32px; }
           .steps { grid-template-columns: 1fr; gap: 32px; }
           .home-posts { grid-template-columns: 1fr; gap: 0; }
+          .features { grid-template-columns: 1fr; gap: 0; }
         }
       `}</style>
     </>
