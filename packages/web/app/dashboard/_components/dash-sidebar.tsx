@@ -32,7 +32,7 @@ function Item({ href, current, children }: { href: string; current: boolean; chi
   );
 }
 
-export function DashSidebar({ brands }: { brands: SidebarBrand[] }) {
+export function DashSidebar({ brands, googleSearch = false }: { brands: SidebarBrand[]; googleSearch?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
   const match = BRAND_PATH.exec(pathname);
@@ -53,7 +53,9 @@ export function DashSidebar({ brands }: { brands: SidebarBrand[] }) {
       {brands.length > 0 ? (
         <div className="dash-switcher">
           <select id="dash-brand" aria-label="Brand" value={brandId ?? ""} onChange={(e) => switchBrand(e.target.value)}>
-            <option value="">All brands</option>
+            {/* With one brand /dashboard redirects straight back to it, so
+                "All brands" would be a link to where you already are. */}
+            {brands.length !== 1 || !brandId ? <option value="">All brands</option> : null}
             {brands.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
@@ -75,6 +77,12 @@ export function DashSidebar({ brands }: { brands: SidebarBrand[] }) {
             <p className="dash-group">Research</p>
             <ul>
               <Item href={`${base}/questions`} current={section === "/questions"}>Question research</Item>
+              {/* Beta: google_search flag (lib/google-search.ts). */}
+              {googleSearch ? (
+                <Item href={`${base}/google`} current={section === "/google"}>
+                  Google Search <span className="dash-beta">Beta</span>
+                </Item>
+              ) : null}
             </ul>
             <p className="dash-group">Brand</p>
             <ul>
@@ -85,7 +93,7 @@ export function DashSidebar({ brands }: { brands: SidebarBrand[] }) {
 
         <p className="dash-group">Account</p>
         <ul>
-          <Item href="/dashboard" current={pathname === "/dashboard"}>All brands</Item>
+          {brands.length !== 1 ? <Item href="/dashboard" current={pathname === "/dashboard"}>All brands</Item> : null}
           <Item href="/dashboard/brands/new" current={pathname === "/dashboard/brands/new"}>Add a brand</Item>
           <Item href="/dashboard/billing" current={pathname.startsWith("/dashboard/billing")}>Billing</Item>
           <li>

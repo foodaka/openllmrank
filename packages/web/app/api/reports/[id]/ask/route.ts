@@ -8,7 +8,9 @@ import {
 } from "../../../../../lib/report-chat";
 import { loadReportData, loadRunMetrics } from "../../../../../lib/report-data";
 import { checkRateLimit, getClientIp } from "../../../../../lib/rate-limit";
-import { serviceClient } from "../../../../../lib/supabase-server";
+import { serviceClient, userClient } from "../../../../../lib/supabase-server";
+import { googleSearchAccess, loadGoogleChatData } from "../../../../../lib/google-search";
+import { trackedQuestionsFromRates } from "../../../../../lib/google-chat";
 
 // POST /api/reports/[id]/ask — ask a question about one completed report.
 //
@@ -45,6 +47,7 @@ type RouteContext = {
 type JobRow = {
   id: string;
   user_id: string;
+  brand_id?: string | null;
   status: string;
   origin?: string | null;
   config_jsonb: unknown;
@@ -76,7 +79,7 @@ export async function POST(req: Request, context: RouteContext): Promise<Respons
   const supabase = serviceClient();
   const { data: job } = await supabase
     .from("jobs")
-    .select("id,user_id,status,origin,config_jsonb,cli_run_id,failed_count,report_link_expires_at")
+    .select("id,user_id,brand_id,status,origin,config_jsonb,cli_run_id,failed_count,report_link_expires_at")
     .eq("id", id)
     .maybeSingle();
   if (!job) return json({ error: "Report not found." }, 404);
@@ -122,6 +125,22 @@ export async function POST(req: Request, context: RouteContext): Promise<Respons
     const data = await loadReportData(supabase, jobRow);
     const metrics = await loadRunMetrics(supabase, id);
     ctx = buildChatContext({ data, metrics, failedCalls: jobRow.failed_count ?? 0 });
+    // Google Search Console (beta): only for a signed-in reader on the flag,
+    // never via a shared link, and only once the brand has synced data.
+    if (access.via === "session" && jobRow.brand_id) {
+      const reader = await googleSearchAccess(await userClient());
+      if (reader.enabled) {
+        const google = await loadGoogleChatData({
+          brandId: jobRow.brand_id,
+          brandName: data.brandName,
+          trackedQuestions: trackedQuestionsFromRates(data.rates, data.brandName),
+        }).catch((e: Error) => {
+          console.error("[report-ask] google data failed", { job_id: id, message: e.message });
+          return null;
+        });
+        if (google) ctx = { ...ctx, google };
+      }
+    }
   } catch (e) {
     console.error("[report-ask] report load failed", { job_id: id, message: (e as Error).message });
     return json({ error: "We could not load this report." }, 500);

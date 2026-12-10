@@ -219,7 +219,12 @@ export function BrandWorkspace(props: {
         body: JSON.stringify({
           action_key: action.key,
           status: nextStatus,
-          log_annotation_label: nextStatus === "shipped" ? action.title.slice(0, 180) : undefined,
+          // Google Search (beta) actions carry search queries; annotations are
+          // visible to every account member, so log a generic label for them.
+          log_annotation_label:
+            nextStatus === "shipped"
+              ? action.key.startsWith("gsc:") ? "Shipped a Google Search fix" : action.title.slice(0, 180)
+              : undefined,
         }),
       });
       const body = (await res.json()) as {

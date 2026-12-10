@@ -13,7 +13,12 @@ const STATUS_COPY: Record<string, string> = {
   canceled: "Canceled",
 };
 
-export default async function BillingPage() {
+export default async function BillingPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ setup?: string }>;
+}) {
+  const { setup } = await searchParams;
   if (await isSharedAccess()) {
     return (
       <>
@@ -34,16 +39,24 @@ export default async function BillingPage() {
 
   if (!subscription || subscription.status === "canceled") {
     const canceled = subscription?.status === "canceled";
+    // Arriving from a Google-only brand's first tracking setup.
+    const setupBrand = setup ? (brands.find((b) => b.id === setup) ?? null) : null;
     return (
       <>
         <span className="kicker">Billing</span>
         <h1 className="standfirst">
-          {canceled ? "Your subscription has ended." : "Keep tracking, every week."}
+          {canceled
+            ? "Your subscription has ended."
+            : setupBrand
+              ? `${setupBrand.name} is ready to track.`
+              : "Track your brands in AI answers, every week."}
         </h1>
         <p className="sub">
           {canceled
             ? "Your previous reports remain readable. Restart your subscription whenever you want to keep tracking changes over time."
-            : "You bought a one-time report. A subscription re-runs it on a schedule so you can see whether your changes moved anything."}
+            : setupBrand
+              ? "Your competitors and questions are saved. Subscribe and the first run starts within a minute; the report lands in about fifteen."
+              : "A subscription asks five AI assistants your buyers' questions on a schedule, so you can see who they cite and whether your changes moved anything."}
         </p>
         <p className="sub">
           <strong>$49 a month.</strong> Unlimited brands, weekly tracking on up

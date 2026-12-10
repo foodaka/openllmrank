@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 import type { BrandFormInput } from "@/lib/brand-writes";
 import type { WebsiteSuggestions } from "@/lib/website-suggestions";
+import type { DraftQuery } from "@openllmrank/shared/gsc";
 import type { BrandFormState } from "../brands/actions";
 import { WebsiteAssist } from "../../_components/website-assist";
 
@@ -17,6 +18,8 @@ export function BrandForm({
   initial,
   submitLabel,
   websiteAssist = false,
+  google,
+  maxPrompts = 10,
 }: {
   action: (prev: BrandFormState, formData: FormData) => Promise<BrandFormState>;
   initial: BrandFormInput;
@@ -24,6 +27,14 @@ export function BrandForm({
   /** Offer the AI website draft. Add-brand only: rewriting an existing brand's
    *  questions would break its trend. */
   websiteAssist?: boolean;
+  /** The brand was started from this Search Console property (add-brand only). */
+  google?: {
+    siteUrl: string;
+    queries: DraftQuery[];
+    /** False on a brand that already owns its connection: nothing to attach, no auto-draft. */
+    draft?: boolean;
+  };
+  maxPrompts?: number;
 }) {
   const [state, formAction, pending] = useActionState(action, {} as BrandFormState);
   const errors = state.errors ?? {};
@@ -43,8 +54,17 @@ export function BrandForm({
     setPrompts(draft.prompts.join("\n"));
   }
 
+  const promptLines = prompts.split(/\r?\n/).map((p) => p.trim()).filter(Boolean);
+  const tracked = new Set(promptLines.map((p) => p.toLowerCase()));
+  const full = promptLines.length >= maxPrompts;
+  function addQuery(query: string) {
+    if (full || tracked.has(query.toLowerCase())) return;
+    setPrompts([...promptLines, query].join("\n"));
+  }
+
   return (
     <form action={formAction} className="brand-form">
+      {google && google.draft !== false && <input type="hidden" name="gsc_site" value={google.siteUrl} />}
       {state.message && (
         <p className="err" role="alert">{state.message}</p>
       )}
@@ -74,6 +94,12 @@ export function BrandForm({
           appliedNote="Draft applied. Check your brand and questions below, then add your competitors."
           editNote="You can edit every question below before you save."
           replaceNote="Using this draft will replace the questions you've entered."
+          {...(google && google.draft !== false
+            ? {
+                autoStart: true,
+                sourceNote: "AI suggestions, written from your page and the searches Search Console reports for it.",
+              }
+            : {})}
         />
       )}
 
@@ -148,6 +174,30 @@ export function BrandForm({
           </span>
         )}
       </div>
+
+      {google && google.queries.length > 0 && (
+        <section className="google-queries" aria-label="Searches from Search Console">
+          <span className="kicker">What people already search</span>
+          <p className="field-help">
+            Google searches that showed your site in the last 28 days, your own name left out. Add the ones a buyer
+            would also ask an AI assistant; you can reword them below.
+          </p>
+          <ul>
+            {google.queries.map((q) => {
+              const added = tracked.has(q.query.toLowerCase());
+              return (
+                <li key={q.query}>
+                  <span className="google-query">{q.query}</span>
+                  <small>{q.impressions.toLocaleString("en-US")} impr.</small>
+                  <button type="button" onClick={() => addQuery(q.query)} disabled={added || full}>
+                    {added ? "Added" : "Add"}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       <div className="field">
         <label htmlFor="brand-prompts">Questions your buyers ask, one per line</label>

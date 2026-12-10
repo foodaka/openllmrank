@@ -14,6 +14,9 @@ import { getRerunQuota } from "@/lib/rerun-quota";
 import { userClient } from "@/lib/supabase-server";
 import { buildSecondaryStandfirst } from "@/lib/trend-data";
 import { getBrandWorkspaceData } from "@/lib/workspace-data";
+import { computeGscInsights } from "@openllmrank/shared/gsc";
+import { getConnection, getLatestSnapshot, googleSearchAccess } from "@/lib/google-search";
+import { insightsAsActions } from "@/lib/google-page-data";
 import { BrandWorkspace } from "../_components/brand-workspace";
 import { TrendChart } from "../_components/trend-chart";
 import { RateBars } from "../_components/rate-bars";
@@ -132,12 +135,53 @@ export default async function BrandDashboard({
           : subscription?.status === "active"
             ? "The next scheduled run will start shortly. You can also start one now."
             : "Runs start when a subscription is active.";
+    // No AI run yet doesn't mean nothing to read: a brand started from
+    // Google already has its Search Console data (google_search flag).
+    const google = await googleSearchAccess();
+    const googleConnection = google.enabled ? await getConnection(brand.id) : null;
+    const googleNote = !google.enabled ? null : googleConnection ? (
+      <p className="note" role="status">
+        Search Console is connected, so your Google data is already here.{" "}
+        <Link href={`/dashboard/${brand.id}/google`}>See Google Search</Link>
+      </p>
+    ) : (
+      <p className="note" role="status">
+        While you wait, connect Search Console to see your Google rankings next to your AI citations.{" "}
+        <Link href={`/dashboard/${brand.id}/google`}>Connect Google Search</Link>
+      </p>
+    );
+    // A Google-only brand: no tracking setup, never run. Say what the next
+    // step is instead of "No runs yet."
+    const { data: configRow } = await (await userClient())
+      .from("brands")
+      .select("config_jsonb")
+      .eq("id", brand.id)
+      .maybeSingle();
+    if (!configRow?.config_jsonb && history.length === 0) {
+      return (
+        <>
+          <span className="kicker">{brand.name}</span>
+          <h1 className="standfirst">AI tracking isn&apos;t set up for {brand.name} yet.</h1>
+          <p className="sub">
+            {googleConnection
+              ? "You have Google's side of the story. Add your competitors and the questions buyers ask, and we show who ChatGPT, Claude, Gemini, Perplexity and Grok cite for each one, every week."
+              : "Add your competitors and the questions buyers ask, and we show who ChatGPT, Claude, Gemini, Perplexity and Grok cite for each one, every week."}
+          </p>
+          <Link href={`/dashboard/${brand.id}/settings`} className="btn-primary">
+            Set up AI tracking
+          </Link>
+          {googleNote}
+        </>
+      );
+    }
+
     return (
       <>
         <span className="kicker">{brand.name}</span>
         <h1 className="standfirst">{headline}</h1>
         <p className="sub">{body}</p>
         {flashes}
+        {googleNote}
         {quota && !dueSoon && <RerunControl brandId={brand.id} quota={quota} inFlight={inFlight} />}
         {settingsLink}
         {(inFlight || dueSoon) && <meta httpEquiv="refresh" content="30" />}
@@ -146,6 +190,22 @@ export default async function BrandDashboard({
   }
 
   const workspace = await getBrandWorkspaceData({ brand, metrics });
+
+  // Google Search (beta, google_search flag): Search Console insights join
+  // the Actions list and share its open/shipped/dismissed states.
+  if (workspace) {
+    const supabase = await userClient();
+    const google = await googleSearchAccess(supabase);
+    const latestGoogle = google.enabled ? await getLatestSnapshot(brand.id) : null;
+    if (latestGoogle) {
+      const insights = computeGscInsights({
+        snapshot: latestGoogle.snapshot,
+        brandName: brand.name,
+        trackedQuestions: workspace.questions.map((q) => ({ text: q.promptText, brandRate: q.brandRate, leader: q.leader })),
+      });
+      workspace.actions = [...workspace.actions, ...insightsAsActions(insights, workspace.actions.length + 1)];
+    }
+  }
 
   const previous = metrics.at(-2);
   const dir = previous

@@ -229,7 +229,9 @@ async function setBrandCadence(
       ? { cadence, next_run_at: null }
       : { cadence, next_run_at: new Date().toISOString() };
   let query = supabase.from("brands").update(values).eq("user_id", userId);
-  if (cadence === "weekly") query = query.is("archived_at", null);
+  // Only brands with a tracking setup: a Google-only brand (config_jsonb
+  // null) has nothing to run, and the scheduler would skip it every day.
+  if (cadence === "weekly") query = query.is("archived_at", null).not("config_jsonb", "is", null);
   const { error } = await query;
   if (error) throw new Error(`brand cadence update: ${error.message}`);
 }
