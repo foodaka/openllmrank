@@ -89,6 +89,8 @@ describePg("gsc sync SQL", () => {
 
         // Not on the beta list -> never due, even though it was never synced.
         expect((await findDueConnections(tx as unknown as SQL, new Date(), { GOOGLE_SEARCH_BETA_EMAILS: "someone@else.com" })).some((d) => d.id === connId)).toBe(false);
+        // Open to all ("*") -> due for any confirmed owner.
+        expect((await findDueConnections(tx as unknown as SQL, new Date(), { GOOGLE_SEARCH_BETA_EMAILS: "*" })).some((d) => d.id === connId)).toBe(true);
         // Never synced and on the beta list -> due.
         const ownerEmail = ((await tx`select email from auth.users where id = ${userId}`) as unknown as { email: string }[])[0]!.email;
         const betaEnv = { GOOGLE_SEARCH_BETA_EMAILS: ownerEmail.toUpperCase() };

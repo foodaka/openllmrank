@@ -40,6 +40,12 @@ describe("flag", () => {
     expect(isGoogleSearchEnabled("mark@stepracers.com", { GOOGLE_SEARCH_BETA_EMAILS: "a@b.com" })).toBe(false);
     expect(isGoogleSearchEnabled("mark@stepracers.com", { GOOGLE_SEARCH_BETA_EMAILS: "none" })).toBe(false);
   });
+  test("'*' or 'all' opens it to every signed-in user", () => {
+    for (const v of ["*", "all", " ALL ", "everyone"]) {
+      expect(isGoogleSearchEnabled("anyone@x.com", { GOOGLE_SEARCH_BETA_EMAILS: v })).toBe(true);
+      expect(isGoogleSearchEnabled(null, { GOOGLE_SEARCH_BETA_EMAILS: v })).toBe(false);
+    }
+  });
 });
 
 describe("dates", () => {

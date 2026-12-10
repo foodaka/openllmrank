@@ -15,6 +15,7 @@ import {
   GSC_SNAPSHOTS_KEPT,
   GSC_SYNC_INTERVAL_MS,
   googleSearchBetaEmails,
+  googleSearchOpenToAll,
   gscTokenKey,
   isGoogleSearchEnabled,
   syncGscConnection,
@@ -37,8 +38,9 @@ export type DueConnection = GscConnectionRow & { owner_email: string | null; con
  * of the queue can't starve flagged ones.
  */
 export async function findDueConnections(sql: SQL, now = new Date(), env: Record<string, string | undefined> = process.env): Promise<DueConnection[]> {
+  const open = googleSearchOpenToAll(env);
   const beta = googleSearchBetaEmails(env);
-  if (beta.length === 0) return [];
+  if (!open && beta.length === 0) return [];
   const syncedBefore = new Date(now.getTime() - GSC_SYNC_INTERVAL_MS).toISOString();
   const startedBefore = new Date(now.getTime() - STALE_SYNC_MS).toISOString();
   const rows = (await sql`
@@ -53,8 +55,8 @@ export async function findDueConnections(sql: SQL, now = new Date(), env: Record
       and (c.last_synced_at is null or c.last_synced_at < ${syncedBefore}::timestamptz)
       and (c.sync_started_at is null or c.sync_started_at < ${startedBefore}::timestamptz)
       and (
-        (owner.email_confirmed_at is not null and lower(owner.email) = any(${beta}::text[]))
-        or (connector.email_confirmed_at is not null and lower(connector.email) = any(${beta}::text[]))
+        (owner.email_confirmed_at is not null and (${open} or lower(owner.email) = any(${beta}::text[])))
+        or (connector.email_confirmed_at is not null and (${open} or lower(connector.email) = any(${beta}::text[])))
       )
     order by c.last_synced_at asc nulls first
     limit 50
