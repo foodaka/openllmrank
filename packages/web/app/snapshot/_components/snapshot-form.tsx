@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getAcquisition, trackFunnel } from "../../../lib/funnel-client";
@@ -11,6 +11,13 @@ export function SnapshotForm() {
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // The homepage hero hands its website field over as /snapshot?website=…
+  // Read on the client so this page stays static.
+  useEffect(() => {
+    const fromHome = new URLSearchParams(window.location.search).get("website");
+    if (fromHome) setWebsite((current) => current || fromHome.slice(0, 200));
+  }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();

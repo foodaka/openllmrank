@@ -2,6 +2,7 @@ import { BrandLogo } from "@/app/_components/brand-logo";
 import Link from "next/link";
 import { ContactLink } from "./_components/contact-link";
 import { getAllPosts } from "../lib/blog";
+import { googleSearchOpenToAll } from "@openllmrank/shared/gsc";
 
 const HOME_TITLE = "How AI Recommends Your Brand vs. Competitors | OpenLLMRank";
 const HOME_DESCRIPTION =
@@ -83,7 +84,54 @@ const WEEKLY_FEATURES: {
   },
 ];
 
+// Who this is and isn't for, said plainly. An honest "not yet" costs a
+// signup that would have churned and reads as more credible than a pitch.
+const FIT: { who: string; verdict: string; tone: "yes" | "no"; body: string; link?: { href: string; label: string } }[] = [
+  {
+    who: "You sell online and buyers compare options before they choose",
+    verdict: "Yes",
+    tone: "yes",
+    body: "Software, a store or a service with real competitors. This is who the weekly tracking is built for.",
+  },
+  {
+    who: "You run an agency or look after several brands",
+    verdict: "Yes",
+    tone: "yes",
+    body: "One $49 subscription covers every brand you add: weekly runs on up to three, monthly beyond that.",
+  },
+  {
+    who: "You want someone to write and ship the pages for you",
+    verdict: "Not us",
+    tone: "no",
+    body: "We measure, show the evidence, and hand you the fix as a prompt for your coding agent. The writing and publishing stay with you or your agency.",
+  },
+  {
+    who: "You are pre-launch, with no site to speak of yet",
+    verdict: "Not yet",
+    tone: "no",
+    body: "AI has nothing of yours to cite. Run the free snapshot once you have a homepage that says what you sell.",
+    link: { href: "/snapshot", label: "Free snapshot" },
+  },
+  {
+    who: "You are a local business, like a clinic or a restaurant",
+    verdict: "Probably not",
+    tone: "no",
+    body: "Local recommendations lean on your Google Business Profile and reviews. Start there; it is a different job from this one.",
+  },
+];
+
+// Illustrative numbers for the Search Console section, labelled as such.
+const GOOGLE_SAMPLE: { label: string; value: string; note: string }[] = [
+  { label: "Google clicks, 28 days", value: "1,284", note: "up 38% on the 28 days before" },
+  { label: "Shown in Google\u2019s AI answers", value: "11,400", note: "AI Overviews and AI Mode impressions" },
+  { label: "Searches close to page one", value: "11", note: "ranking 5 to 20 with real demand" },
+  { label: "Questions worth tracking in AI", value: "7", note: "real searches you don\u2019t track yet" },
+];
+
 export default function HomePage() {
+  // The free Search Console start only exists when Google Search is open to
+  // every signed-in user (GOOGLE_SEARCH_BETA_EMAILS="*"). Read at build time.
+  const googleStart = googleSearchOpenToAll();
   const latestPosts = getAllPosts().slice(0, HOMEPAGE_POST_COUNT);
 
   // Entity schema for the site itself. The blog posts each ship Article +
@@ -206,15 +254,31 @@ export default function HomePage() {
               it started citing this week. Backed by responses and sources
               from five AI providers.
             </p>
+            {/* A plain GET form: works without JavaScript and keeps this page
+                static. /snapshot prefills its own form from ?website=. */}
+            <form className="hero-start" action="/snapshot" method="get">
+              <label htmlFor="hero-website" className="hero-start-label">Your website</label>
+              <div className="hero-start-row">
+                <input
+                  id="hero-website"
+                  name="website"
+                  type="text"
+                  inputMode="url"
+                  autoComplete="url"
+                  spellCheck={false}
+                  placeholder="yoursite.com"
+                  maxLength={200}
+                  required
+                />
+                <button type="submit" className="btn-primary">Get a free AI snapshot</button>
+              </div>
+            </form>
             <p className="hero-actions">
-              <Link href="/snapshot" className="btn-primary">
-                Get a free AI snapshot
-              </Link>
               <Link href="/wizard/brand" className="btn-text">
-                Start tracking &mdash; $49/month
+                Or start tracking &mdash; $49/month
               </Link>
             </p>
-            <p className="hero-plan-note">Free snapshot, no card. Track weekly for $49/month, or get one report for $79.</p>
+            <p className="hero-plan-note">Free snapshot, no card{googleStart ? <>, or <a href="#google-search">start free from Search Console</a></> : null}. Track weekly for $49/month, or get one report for $79.</p>
           </div>
 
             <div className="report-providers" aria-label="Providers included in every report">
@@ -330,6 +394,61 @@ export default function HomePage() {
                     {f.link.label} &rarr;
                   </Link>
                 ) : null}
+              </article>
+            ))}
+          </div>
+        </section>
+
+        {googleStart ? (
+          <section id="google-search" className="wrap">
+            <hr className="rule" />
+            <span className="kicker">Google Search &middot; free, no card</span>
+            <h2 className="section-headline">Start with what Google already knows.</h2>
+            <p className="section-sub">
+              Connect Search Console and your Google data sits next to your AI
+              citations: 16 months of history, synced every night. It shows
+              which pages Google&rsquo;s own AI answers already use, which
+              searches are one push from page one, and which real searches to
+              track as questions in ChatGPT and the rest.
+            </p>
+            <div className="google-sample" aria-label="Illustrative Search Console data">
+              <div className="sample-masthead">
+                <span className="kicker">Inside Google Search</span>
+                <span className="sample-badge">Illustrative sample</span>
+              </div>
+              <dl>
+                {GOOGLE_SAMPLE.map((g) => (
+                  <div key={g.label}>
+                    <dt>{g.label}</dt>
+                    <dd>
+                      <strong>{g.value}</strong>
+                      <span>{g.note}</span>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+            <p className="hero-actions">
+              <Link href="/login?next=/dashboard/brands/new" className="btn-primary">
+                Connect Search Console &mdash; free
+              </Link>
+              <span className="muted">Read-only access. Disconnecting deletes everything we imported.</span>
+            </p>
+          </section>
+        ) : null}
+
+        <section id="fit" className="wrap">
+          <hr className="rule" />
+          <span className="kicker">Is this for you?</span>
+          <h2 className="section-headline">We&rsquo;d rather say no than take $49 that won&rsquo;t pay you back.</h2>
+          <div className="fit">
+            {FIT.map((f) => (
+              <article key={f.who} className="fit-row">
+                <h3>{f.who}</h3>
+                <p>
+                  <strong className={`fit-verdict fit-${f.tone}`}>{f.verdict}.</strong> {f.body}
+                  {f.link ? <> <Link href={f.link.href}>{f.link.label} &rarr;</Link></> : null}
+                </p>
               </article>
             ))}
           </div>
@@ -514,6 +633,28 @@ export default function HomePage() {
               empty state is the value &mdash; you can&rsquo;t fix what you
               can&rsquo;t see.
             </dd>
+
+            <dt>Do I need an agency to get recommended by AI?</dt>
+            <dd>
+              Not to find out where you stand. Agencies that do this work
+              start with the same audit: buyer questions tested across the AI
+              assistants, a map of who gets cited instead of you, and the
+              pages to publish. That is what a report gives you, every week,
+              for $49 a month. If you then want someone to write and ship the
+              pages, hire them with the evidence in hand.
+            </dd>
+            {googleStart ? (
+              <>
+                <dt>Does it connect to Google Search Console?</dt>
+                <dd>
+                  Yes, and that part is free. Connect a property with read-only
+                  access and you get your clicks, impressions and positions,
+                  Google&rsquo;s AI Overviews and AI Mode data, and the real
+                  searches worth tracking as AI questions.{" "}
+                  <Link href="/login?next=/dashboard/brands/new">Connect Search Console</Link>.
+                </dd>
+              </>
+            ) : null}
           </dl>
         </section>
 
@@ -687,6 +828,35 @@ export default function HomePage() {
         }
         .feature-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; font-weight: 500; }
 
+        .hero-start { margin: 0 0 12px; max-width: 480px; }
+        .hero-start-label { display: block; font-size: 14px; color: var(--muted); margin-bottom: 6px; }
+        .hero-start-row { display: flex; gap: 10px; }
+        .hero-start input {
+          flex: 1; min-width: 0; min-height: 48px; padding: 10px 14px;
+          font: inherit; font-size: 17px; color: var(--ink);
+          background: var(--paper, #fff); border: 1px solid var(--line); border-radius: 4px;
+        }
+        .hero-start input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+        .hero-start .btn-primary { flex-shrink: 0; white-space: nowrap; cursor: pointer; }
+
+        .google-sample { margin: 28px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 20px 0 4px; }
+        .google-sample dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin: 16px 0 0; }
+        .google-sample dl > div { padding: 0 20px 16px 0; }
+        .google-sample dl > div + div { border-left: 1px solid var(--line); padding-left: 20px; }
+        .google-sample dt { font-size: 13px; color: var(--muted); }
+        .google-sample dd { margin: 4px 0 0; }
+        .google-sample dd strong { display: block; font-family: var(--font-display); font-weight: 500; font-size: 36px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+        .google-sample dd span { display: block; font-size: 13px; color: var(--muted); margin-top: 4px; }
+        #google-search .hero-actions .muted { font-size: 14px; }
+
+        .fit { margin-top: 8px; max-width: 860px; }
+        .fit-row { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 32px; padding: 22px 0; border-top: 1px solid var(--line); }
+        .fit-row h3 { font-size: 22px; line-height: 1.2; margin: 0; }
+        .fit-row p { color: var(--muted); font-size: 16px; line-height: 1.6; margin: 0; }
+        .fit-verdict { font-weight: 600; }
+        .fit-yes { color: var(--accent); }
+        .fit-no { color: var(--accent-2); }
+
         .faq dt {
           font-family: var(--font-display);
           font-size: 22px;
@@ -775,6 +945,11 @@ export default function HomePage() {
           .steps { grid-template-columns: 1fr; gap: 32px; }
           .home-posts { grid-template-columns: 1fr; gap: 0; }
           .features { grid-template-columns: 1fr; gap: 0; }
+          .hero-start-row { flex-direction: column; }
+          .google-sample dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+          .google-sample dl > div:nth-child(odd) { border-left: 0; padding-left: 0; }
+          .google-sample dl > div:nth-child(n+3) { border-top: 1px solid var(--line); padding-top: 16px; }
+          .fit-row { grid-template-columns: 1fr; gap: 8px; }
         }
       `}</style>
     </>
