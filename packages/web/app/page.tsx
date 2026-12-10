@@ -4,9 +4,9 @@ import { ContactLink } from "./_components/contact-link";
 import { getAllPosts } from "../lib/blog";
 import { googleSearchOpenToAll } from "@openllmrank/shared/gsc";
 
-const HOME_TITLE = "How AI Recommends Your Brand vs. Competitors | OpenLLMRank";
+const HOME_TITLE = "AI Visibility Tool for ChatGPT, Claude & Gemini — $49/mo | OpenLLMRank";
 const HOME_DESCRIPTION =
-  "Track how ChatGPT, Claude, Gemini, Perplexity, and Grok recommend your brand vs. competitors: citation rates, the exact searches AI runs, and which rival pages it started citing this week. Free snapshot; tracking from $49/mo.";
+  "OpenLLMRank is an AI visibility tool that tracks how often ChatGPT, Claude, Gemini, Perplexity and Grok recommend your brand versus competitors, every week. Free snapshot; tracking from $49/mo.";
 
 export const metadata = {
   title: { absolute: HOME_TITLE },
@@ -120,6 +120,30 @@ const FIT: { who: string; verdict: string; tone: "yes" | "no"; body: string; lin
   },
 ];
 
+// Illustrative weekly citation rates for the hero's dashboard preview.
+const TREND = [12, 14, 13, 18, 22, 21, 27, 31];
+const TREND_POINTS = TREND.map((v, i) => `${8 + i * 43.4},${92 - v * 2.4}`).join(" ");
+
+// What else is in the dashboard besides the weekly run.
+const ALSO: { title: string; body: string }[] = [
+  {
+    title: "Question research",
+    body: "Pulls Google and AI search demand for your category and groups it into buyer questions, so you track what people really ask.",
+  },
+  {
+    title: "Every brand in one place",
+    body: "Add a client or a second product and switch between them. One subscription covers them all.",
+  },
+  {
+    title: "Fixes your coding agent can run",
+    body: "Each recommendation comes as a prompt, and the agent plugin lets Claude Code read your results and check AI crawler access directly.",
+  },
+  {
+    title: "The evidence, kept",
+    body: "Every answer, cited source and search is stored with the run, so a number on the chart always leads back to what the engine said.",
+  },
+];
+
 // Illustrative numbers for the Search Console section, labelled as such.
 const GOOGLE_SAMPLE: { label: string; value: string; note: string }[] = [
   { label: "Google clicks, 28 days", value: "1,284", note: "up 38% on the 28 days before" },
@@ -215,7 +239,7 @@ export default function HomePage() {
             <a href="#how-it-works">How it works</a>
           </li>
           <li>
-            <a href="#sample">Sample report</a>
+            <a href="#pricing">Pricing</a>
           </li>
           <li>
             <Link href="/snapshot">Free snapshot</Link>
@@ -244,15 +268,16 @@ export default function HomePage() {
       <main>
         <section className="hero wrap">
           <div className="hero-text">
-            <span className="kicker">AI-search visibility report</span>
+            <span className="kicker">AI visibility tool</span>
             <h1 className="hero-headline">
-              When buyers ask AI,<br />does your brand<br /><em>make the shortlist?</em>
+              When buyers<br />ask ChatGPT,<br />does your brand<br /><em>make the shortlist?</em>
             </h1>
             <p className="hero-sub">
-              See where your brand gets cited, who shows up instead, the
-              exact searches AI runs before it answers, and which rival pages
-              it started citing this week. Backed by responses and sources
-              from five AI providers.
+              OpenLLMRank is an AI visibility tool that tracks how often
+              ChatGPT, Claude, Gemini, Perplexity and Grok recommend your
+              brand versus competitors. Every week it shows who was named
+              instead, the searches AI ran before answering, and which rival
+              pages it started citing.
             </p>
             {/* A plain GET form: works without JavaScript and keeps this page
                 static. /snapshot prefills its own form from ?website=. */}
@@ -281,8 +306,8 @@ export default function HomePage() {
             <p className="hero-plan-note">Free snapshot, no card{googleStart ? <>, or <a href="#google-search">start free from Search Console</a></> : null}. Track weekly for $49/month, or get one report for $79.</p>
           </div>
 
-            <div className="report-providers" aria-label="Providers included in every report">
-              <span className="kicker">Included in every report</span>
+            <div className="report-providers" aria-label="AI providers asked in every run">
+              <span className="kicker">Every run asks all five</span>
               <ul>
                 <li>
                   <img className="provider-logo" src="/providers/openai.svg" alt="" width="24" height="24" />
@@ -307,27 +332,29 @@ export default function HomePage() {
               </ul>
             </div>
 
-          <aside className="hero-sample" aria-label="Sample report data">
+          <aside className="hero-sample" aria-label="Illustrative dashboard preview">
             <div className="sample-masthead">
-              <span className="kicker">Inside your report</span>
+              <span className="kicker">Your dashboard</span>
               <span className="sample-badge">Illustrative sample</span>
             </div>
-            <p className="sample-question">
-              &ldquo;What&rsquo;s the best CRM<br />for B2B SaaS?&rdquo;
-            </p>
             <div className="sample-score">
-              <div><strong>12<span>%</span></strong><span className="sample-caption">Your brand&rsquo;s citation rate</span></div>
-              <p><b>55 percentage points</b><br />behind the leading competitor</p>
+              <div><strong>31<span>%</span></strong><span className="sample-caption">Citation rate this week</span></div>
+              <p><b>Up from 12%</b><br />eight weekly runs ago</p>
             </div>
+            <svg className="sample-trend" viewBox="0 0 320 96" role="img" aria-label="Illustrative chart: citation rate rising from 12% to 31% over eight weekly runs">
+              <line x1="8" y1="92" x2="312" y2="92" className="sample-trend-axis" />
+              <polyline points={TREND_POINTS} className="sample-trend-line" />
+              <circle cx={8 + 7 * 43.4} cy={92 - 31 * 2.4} r="4" className="sample-trend-dot" />
+            </svg>
             <div className="sample-rankings" aria-label="Illustrative citation rates">
-              <div className="sample-ranking own"><span>Your brand</span><div className="sample-track"><span style={{ width: "12%" }} /></div><strong>12%</strong></div>
-              <div className="sample-ranking"><span>Competitor A</span><div className="sample-track"><span style={{ width: "67%" }} /></div><strong>67%</strong></div>
+              <div className="sample-ranking own"><span>Your brand</span><div className="sample-track"><span style={{ width: "31%" }} /></div><strong>31%</strong></div>
+              <div className="sample-ranking"><span>Competitor A</span><div className="sample-track"><span style={{ width: "64%" }} /></div><strong>64%</strong></div>
               <div className="sample-ranking"><span>Competitor B</span><div className="sample-track"><span style={{ width: "41%" }} /></div><strong>41%</strong></div>
             </div>
             <div className="sample-takeaway">
-              <span className="kicker">From insight to action</span>
-              <p>Find the questions you&rsquo;re missing.<br />See the evidence. Know what to fix.</p>
-              <Link href="/sample-report.html">Explore a sample report <span aria-hidden="true">↗</span></Link>
+              <span className="kicker">New this week</span>
+              <p>Competitor A&rsquo;s /vs/your-brand page is now cited by Perplexity and Gemini on 3 of your questions.</p>
+              <Link href="/sample-report.html">Open a sample report <span aria-hidden="true">↗</span></Link>
             </div>
           </aside>
         </section>
@@ -336,37 +363,37 @@ export default function HomePage() {
           <hr className="rule" />
           <span className="kicker">How it works</span>
           <h2 className="section-headline">
-            Three steps. One Monday morning.
+            Set it up once. It reports back every week.
           </h2>
 
           <div className="steps">
             <article className="step">
               <span className="step-num">01</span>
-              <h3>Tell us about your brand</h3>
+              <h3>Give us your website</h3>
               <p>
-                A short wizard asks for your brand name, a handful of
-                competitors, and a few buying questions your customers ask AI
-                tools. Takes about three minutes.
+                We read it and draft your competitors and the buying
+                questions your customers ask AI. You edit the list. It takes
+                about three minutes.
               </p>
             </article>
             <article className="step">
               <span className="step-num">02</span>
-              <h3>We run a repeatable test</h3>
+              <h3>We ask all five engines, every week</h3>
               <p>
-                Behind the scenes we run each prompt three times through current
-                OpenAI, Anthropic, Google Gemini, Perplexity, and xAI Grok
-                models with web search, capture every
-                answer, and extract every brand citation. No spreadsheets. No screenshots.
+                Each question goes three times through current OpenAI,
+                Anthropic, Google Gemini, Perplexity, and xAI Grok models
+                with web search on. We keep every answer, every cited source,
+                and the searches the engine ran.
               </p>
             </article>
             <article className="step">
               <span className="step-num">03</span>
-              <h3>You get the receipts</h3>
+              <h3>You see what changed</h3>
               <p>
-                Within fifteen minutes, an emailed editorial report tells you
-                where you&rsquo;re cited, where your competitors are cited
-                instead, which third-party pages to pitch, and a prioritized
-                action plan linked to the source evidence we captured.
+                The first report lands within fifteen minutes. After that the
+                dashboard charts your citation rate run over run, and a
+                weekly email lists what moved: rival pages newly cited,
+                third-party pages to pitch, and the pages to publish next.
               </p>
             </article>
           </div>
@@ -397,6 +424,16 @@ export default function HomePage() {
               </article>
             ))}
           </div>
+
+          <h3 className="also-title">Also in the dashboard</h3>
+          <dl className="also">
+            {ALSO.map((a) => (
+              <div key={a.title}>
+                <dt>{a.title}</dt>
+                <dd>{a.body}</dd>
+              </div>
+            ))}
+          </dl>
         </section>
 
         {googleStart ? (
@@ -437,6 +474,42 @@ export default function HomePage() {
           </section>
         ) : null}
 
+        <section id="pricing" className="wrap">
+          <hr className="rule" />
+          <span className="kicker">Pricing</span>
+          <h2 className="section-headline">Look for free. Pay when you want it watched.</h2>
+          <div className="plans">
+            <article className="plan">
+              <span className="kicker">Free snapshot</span>
+              <p className="plan-price">$0</p>
+              <p>
+                One look at who the five engines recommend for your buyers&rsquo;
+                questions. No card.{googleStart ? " Search Console data is free too." : ""}
+              </p>
+              <Link href="/snapshot" className="btn-text">Get a free snapshot &rarr;</Link>
+            </article>
+            <article className="plan plan-main">
+              <span className="kicker">Weekly tracking</span>
+              <p className="plan-price">$49<span> a month</span></p>
+              <p>
+                Your first report today, then a fresh run every week, the
+                dashboard, and the weekly email. Weekly on up to three brands,
+                monthly beyond that. Cancel any time.
+              </p>
+              <Link href="/wizard/brand" className="btn-primary">Start tracking</Link>
+            </article>
+            <article className="plan">
+              <span className="kicker">One report</span>
+              <p className="plan-price">$79<span> once</span></p>
+              <p>
+                A single run, emailed within fifteen minutes. Refunded
+                automatically if we can&rsquo;t generate it.
+              </p>
+              <Link href="/sample-report.html" className="btn-text">Open a sample report &rarr;</Link>
+            </article>
+          </div>
+        </section>
+
         <section id="fit" className="wrap">
           <hr className="rule" />
           <span className="kicker">Is this for you?</span>
@@ -452,81 +525,6 @@ export default function HomePage() {
               </article>
             ))}
           </div>
-        </section>
-
-        <section id="sample" className="wrap">
-          <hr className="rule" />
-          <span className="kicker">Sample report</span>
-          <h2 className="section-headline">
-            This is what you receive.
-          </h2>
-          <p className="section-sub">
-            An illustrative dataset rendered through the exact report code a
-            paying customer gets. Click through &mdash; it&rsquo;s a real HTML
-            page, not a screenshot.
-          </p>
-          <p>
-            <Link href="/sample-report.html" className="btn-text">
-              Open the sample report &rarr;
-            </Link>
-          </p>
-        </section>
-
-        {/* Free tool: top-of-funnel entry for the paid report. The crawl
-            check was born from this site's own "Discovered — currently not
-            indexed" incident (see the blog post of the same name). */}
-        <section id="crawl-check" className="wrap">
-          <hr className="rule" />
-          <span className="kicker">Free tool &middot; no signup</span>
-          <h2 className="section-headline">Is your site invisible?</h2>
-          <p className="section-sub">
-            Our own blog sat unindexed for months because broken internal
-            links severed the crawl paths &mdash; and nothing warned us. The
-            free crawl check walks your site the way Googlebot does and shows
-            you every orphan page, broken internal link, and blocked AI
-            crawler in about a minute. Fixes ship as a copy-paste prompt for
-            your coding agent.
-          </p>
-          <p className="hero-actions">
-            <Link href="/check" className="btn-primary">
-              Check my site &mdash; free
-            </Link>
-            <Link href="/blog/discovered-currently-not-indexed" className="btn-text">
-              Read the story behind it
-            </Link>
-          </p>
-        </section>
-
-        {/* Direct links to every post. The nav and footer only ever pointed at
-            /blog, which left each post two hops from the homepage behind a hub
-            page Google had not crawled — the whole blog showed up in Search
-            Console as "Discovered, currently not indexed". These links put each
-            post one hop from the only URL with any crawl history. */}
-        <section id="field-notes" className="wrap">
-          <hr className="rule" />
-          <span className="kicker">From the blog</span>
-          <h2 className="section-headline">Field notes on AI search.</h2>
-          <p className="section-sub">
-            Working notes on answer engine optimization &mdash; how ChatGPT,
-            Perplexity, and Gemini decide which brands to recommend, and what
-            the data actually shows.
-          </p>
-
-          <ul className="home-posts">
-            {latestPosts.map((post) => (
-              <li key={post.slug}>
-                <Link href={`/blog/${post.slug}`}>{post.title}</Link>
-                <p>{post.description}</p>
-                <span className="home-post-meta">{post.readingTime}</span>
-              </li>
-            ))}
-          </ul>
-
-          <p>
-            <Link href="/blog" className="btn-text">
-              Read all field notes &rarr;
-            </Link>
-          </p>
         </section>
 
         <section id="faq" className="wrap">
@@ -658,9 +656,66 @@ export default function HomePage() {
           </dl>
         </section>
 
+        {/* Free tool: top-of-funnel entry for the paid report. The crawl
+            check was born from this site's own "Discovered — currently not
+            indexed" incident (see the blog post of the same name). */}
+        <section id="crawl-check" className="wrap">
+          <hr className="rule" />
+          <span className="kicker">Free tool &middot; no signup</span>
+          <h2 className="section-headline">Is your site invisible?</h2>
+          <p className="section-sub">
+            Our own blog sat unindexed for months because broken internal
+            links severed the crawl paths &mdash; and nothing warned us. The
+            free crawl check walks your site the way Googlebot does and shows
+            you every orphan page, broken internal link, and blocked AI
+            crawler in about a minute. Fixes ship as a copy-paste prompt for
+            your coding agent.
+          </p>
+          <p className="hero-actions">
+            <Link href="/check" className="btn-primary">
+              Check my site &mdash; free
+            </Link>
+            <Link href="/blog/discovered-currently-not-indexed" className="btn-text">
+              Read the story behind it
+            </Link>
+          </p>
+        </section>
+
+        {/* Direct links to every post. The nav and footer only ever pointed at
+            /blog, which left each post two hops from the homepage behind a hub
+            page Google had not crawled — the whole blog showed up in Search
+            Console as "Discovered, currently not indexed". These links put each
+            post one hop from the only URL with any crawl history. */}
+        <section id="field-notes" className="wrap">
+          <hr className="rule" />
+          <span className="kicker">From the blog</span>
+          <h2 className="section-headline">Field notes on AI search.</h2>
+          <p className="section-sub">
+            Working notes on answer engine optimization &mdash; how ChatGPT,
+            Perplexity, and Gemini decide which brands to recommend, and what
+            the data actually shows.
+          </p>
+
+          <ul className="home-posts">
+            {latestPosts.map((post) => (
+              <li key={post.slug}>
+                <Link href={`/blog/${post.slug}`}>{post.title}</Link>
+                <p>{post.description}</p>
+                <span className="home-post-meta">{post.readingTime}</span>
+              </li>
+            ))}
+          </ul>
+
+          <p>
+            <Link href="/blog" className="btn-text">
+              Read all field notes &rarr;
+            </Link>
+          </p>
+        </section>
+
         <section className="wrap cta-final">
           <hr className="rule" />
-          <h2 className="section-headline">Ready to investigate?</h2>
+          <h2 className="section-headline">See where you stand this week.</h2>
           <p>
             <Link href="/wizard/brand" className="btn-primary">
               Start tracking &mdash; $49/month
@@ -756,6 +811,12 @@ export default function HomePage() {
         .sample-caption { display: block; color: var(--muted); font-size: 13px; margin-top: 8px; }
         .sample-score p { font-size: 13px; color: var(--muted); margin: 0 0 2px; line-height: 1.5; }
         .sample-score b { font-weight: 500; color: var(--loss); }
+        .sample-score { margin-top: 20px; padding-bottom: 16px; border-bottom: 0; }
+        .sample-score b { color: var(--accent); }
+        .sample-trend { display: block; width: 100%; height: auto; border-bottom: 1px solid var(--line); padding-bottom: 20px; }
+        .sample-trend-axis { stroke: var(--line); stroke-width: 1; }
+        .sample-trend-line { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+        .sample-trend-dot { fill: var(--accent); }
         .sample-rankings { display: grid; gap: 16px; padding: 24px 0; }
         .sample-ranking { display: grid; grid-template-columns: 108px 1fr 34px; gap: 12px; align-items: center; font-size: 14px; color: var(--muted); }
         .sample-ranking strong { color: var(--ink); font-variant-numeric: tabular-nums; text-align: right; font-weight: 500; }
@@ -848,6 +909,20 @@ export default function HomePage() {
         .google-sample dd strong { display: block; font-family: var(--font-display); font-weight: 500; font-size: 36px; line-height: 1.1; font-variant-numeric: tabular-nums; }
         .google-sample dd span { display: block; font-size: 13px; color: var(--muted); margin-top: 4px; }
         #google-search .hero-actions .muted { font-size: 14px; }
+
+        .also-title { font-size: 24px; margin: 40px 0 0; }
+        .also { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px; margin: 16px 0 0; border-top: 1px solid var(--line); padding-top: 20px; }
+        .also dt { font-family: var(--font-display); font-size: 19px; line-height: 1.2; color: var(--ink); }
+        .also dd { margin: 8px 0 0; color: var(--muted); font-size: 15px; line-height: 1.6; }
+
+        .plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 8px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+        .plan { padding: 28px 32px 28px 0; display: flex; flex-direction: column; align-items: flex-start; }
+        .plan + .plan { border-left: 1px solid var(--line); padding-left: 32px; }
+        .plan-main { border-top: 3px solid var(--accent); margin-top: -1px; }
+        .plan-price { font-family: var(--font-display); font-size: 52px; line-height: 1; font-weight: 500; letter-spacing: -.03em; color: var(--ink); margin: 14px 0 14px; }
+        .plan-price span { font-size: 18px; letter-spacing: 0; color: var(--muted); }
+        .plan p:not(.plan-price) { color: var(--muted); font-size: 16px; line-height: 1.6; margin: 0 0 18px; flex: 1; }
+        .plan .btn-text { display: inline-flex; align-items: center; min-height: 44px; }
 
         .fit { margin-top: 8px; max-width: 860px; }
         .fit-row { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 32px; padding: 22px 0; border-top: 1px solid var(--line); }
@@ -950,6 +1025,11 @@ export default function HomePage() {
           .google-sample dl > div:nth-child(odd) { border-left: 0; padding-left: 0; }
           .google-sample dl > div:nth-child(n+3) { border-top: 1px solid var(--line); padding-top: 16px; }
           .fit-row { grid-template-columns: 1fr; gap: 8px; }
+          .also { grid-template-columns: 1fr; gap: 20px; }
+          .plans { grid-template-columns: 1fr; }
+          .plan { padding: 24px 0; }
+          .plan + .plan { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); }
+          .plan-main { border-top: 3px solid var(--accent); }
         }
       `}</style>
     </>
