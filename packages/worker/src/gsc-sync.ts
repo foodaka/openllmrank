@@ -72,6 +72,10 @@ export function flaggedForSync(rows: DueConnection[], env: Record<string, string
 
 export function bunSqlGscStore(sql: SQL): GscStore {
   return {
+    async loadBrandName(conn) {
+      const rows = (await sql`select name from public.brands where id = ${conn.brand_id} limit 1`) as { name: string }[];
+      return rows[0]?.name ?? null;
+    },
     async loadRankComparisons(conn) {
       const rows = (await sql`
         select data->'rankComparisons' as comparisons from public.gsc_snapshots

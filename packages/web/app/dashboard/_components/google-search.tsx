@@ -522,7 +522,17 @@ function Ask({ brandId }: { brandId: string }) {
 }
 
 /** Minimal, safe rendering: paragraphs, bullets and **bold**. No HTML. */
-function AnswerText({ text }: { text: string }) {
+/**
+ * The report page turns [Q3] and [Q3/openai] into links to that question's
+ * answers. This page has no such rows to link to, so the markers (and any
+ * internal data label the model echoes) are removed instead of shown raw.
+ */
+export function stripChatMarkers(text: string): string {
+  return text.replace(/[ \t]*\[(?:Q\d+(?:\/[A-Za-z0-9_-]+)*(?:\s*,\s*Q\d+(?:\/[A-Za-z0-9_-]+)*)*|GOOGLE DATA|REPORT DATA)\]/g, "");
+}
+
+function AnswerText({ text: raw }: { text: string }) {
+  const text = stripChatMarkers(raw);
   const blocks = text.split(/\n{2,}/).map((b) => b.trim()).filter(Boolean);
   const inline = (s: string) => s.split(/(\*\*[^*]+\*\*)/g).map((part, i) => (part.startsWith("**") && part.endsWith("**") ? <b key={i}>{part.slice(2, -2)}</b> : <span key={i}>{part}</span>));
   return (

@@ -39,6 +39,8 @@ export type GscStore = {
   ): Promise<void>;
   /** Ranking comparisons from the brand's latest stored snapshot, so they can be reused for a week. */
   loadRankComparisons?(conn: GscConnectionRow): Promise<RankComparisons | null>;
+  /** The brand's name: keeps branded searches out of the checks and is looked for in the pages ranking above. */
+  loadBrandName?(conn: GscConnectionRow): Promise<string | null>;
 };
 
 export type SyncResult =
@@ -111,22 +113,32 @@ export async function syncGscConnection(args: {
 
   try {
     const snapshot = await fetchGscSnapshot({ client, siteUrl: conn.site_url, now: args.now });
+    // What the customer is told about an incomplete import is only about
+    // their Search Console data. Problems with the extra checks below are
+    // kept in the snapshot's warnings and never shown as a failed import.
+    const importWarnings = [...snapshot.warnings];
     // Best effort: the Search Console data is worth storing even when the
     // customer's site can't be fetched.
+    let brandName = "";
+    try {
+      brandName = (await store.loadBrandName?.(conn)) ?? "";
+    } catch {
+      // the checks run without it
+    }
     const checker = args.pageChecker === undefined ? (s: GscSnapshot, targets: string[]) => checkPages({ snapshot: s, targets }) : args.pageChecker;
     if (checker) {
       try {
-        snapshot.pageChecks = await checker(snapshot, pageCheckTargets(snapshot));
+        snapshot.pageChecks = await checker(snapshot, pageCheckTargets(snapshot, brandName));
       } catch (e) {
         snapshot.warnings.push(`page checks: ${(e as Error).message}`);
       }
     }
     const serp = args.serp === undefined ? dataforseoSerpProvider() : args.serp;
-    const toCompare = comparisonTargets(snapshot);
+    const toCompare = comparisonTargets(snapshot, brandName);
     if (serp && toCompare.length > 0) {
       try {
         const previous = (await store.loadRankComparisons?.(conn)) ?? null;
-        const r = await compareQueries({ items: toCompare, siteUrl: snapshot.siteUrl, serp, previous, country: snapshot.topCountry, now: args.now });
+        const r = await compareQueries({ items: toCompare, siteUrl: snapshot.siteUrl, serp, previous, country: snapshot.topCountry, brandName, now: args.now });
         snapshot.rankComparisons = r.comparisons;
         snapshot.warnings.push(...r.warnings);
       } catch (e) {
@@ -137,7 +149,7 @@ export async function syncGscConnection(args: {
     await store.updateConnection(conn, {
       status: "active",
       last_synced_at: new Date().toISOString(),
-      last_sync_error: snapshot.warnings.length > 0 ? `Partial: ${snapshot.warnings.join("; ").slice(0, 500)}` : null,
+      last_sync_error: importWarnings.length > 0 ? `Partial: ${importWarnings.join("; ").slice(0, 500)}` : null,
       sync_started_at: null,
     });
     return { ok: true, snapshot };
