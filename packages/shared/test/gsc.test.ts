@@ -1041,6 +1041,8 @@ describe("reading real-world and broken pages", () => {
     expect(mentionNames("Acme Inc.", "acme.com")).toEqual(["acme"]);
     expect(brandCore("Acme, LLC")).toBe("Acme");
     expect(brandCore("Co Ltd")).toBe("Co Ltd");
+    // "Co" can be part of the name, so it stays.
+    expect(brandCore("Paper Co.")).toBe("Paper Co.");
     expect(mentionsName("Acme is listed here.", mentionNames("Acme Inc.", "acme.com"))).toBe(true);
   });
 

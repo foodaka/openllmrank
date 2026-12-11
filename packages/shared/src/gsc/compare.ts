@@ -357,7 +357,7 @@ const HOSTING = /\.(vercel\.app|netlify\.app|github\.io|pages\.dev|web\.app|hero
  */
 /** "Acme Inc." is written "Acme" everywhere but the footer. */
 export function brandCore(brandName: string): string {
-  const core = brandName.trim().replace(/[,\s]+(inc|llc|ltd|limited|gmbh|corp|corporation|co|plc|ag|bv|pty|sas|srl)\.?$/i, "").trim();
+  const core = brandName.trim().replace(/[,\s]+(inc|llc|ltd|limited|gmbh|corp|corporation|plc|bv|pty|srl)\.?$/i, "").trim();
   return core.replace(/[^\p{L}\p{N}]/gu, "").length >= 3 ? core : brandName.trim();
 }
 
