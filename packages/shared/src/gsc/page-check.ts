@@ -162,6 +162,9 @@ const NAMED = new Map<string, string>([
 ]);
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", mdash: "—", ndash: "–", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", hellip: "…" };
 
+/** Soft hyphens and zero-width characters: invisible, but they split a word in two for matching. */
+export const INVISIBLE = new RegExp(`[${String.fromCharCode(0xad, 0x200b, 0x200c, 0x200d, 0x2060, 0xfeff)}]`, "g");
+
 function decode(text: string): string {
   return text
     .replace(/&#x([0-9a-f]{1,6});/gi, (_, h) => safeChar(parseInt(h, 16)))
@@ -173,7 +176,7 @@ function safeChar(code: number): string {
 }
 /** Decoded, single-spaced text with control characters removed, capped. */
 function clean(raw: string, max: number): string {
-  const t = decode(raw).replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
+  const t = decode(raw).replace(INVISIBLE, "").replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
   return t.length <= max ? t : t.slice(0, max);
 }
 
@@ -294,10 +297,10 @@ function tokenize(html: string): Tok[] {
 function chromeSpans(toks: Tok[]): Int32Array {
   const end = new Int32Array(toks.length).fill(-1);
   const open: Record<string, number[]> = {};
-  const h1At: number[] = [];
+  let lastH1 = -1;
   for (let i = 0; i < toks.length; i++) {
     const t = toks[i]!;
-    if (t.k === 1 && t.name === "h1") h1At.push(i);
+    if (t.k === 1 && t.name === "h1") lastH1 = i;
     if (t.k === 0 || !CHROME.has(t.name)) continue;
     if (t.k === 1) (open[t.name] ??= []).push(i);
     else {
@@ -305,7 +308,7 @@ function chromeSpans(toks: Tok[]): Int32Array {
       // A "chrome" element around most of the page (a form wrapping the
       // whole document), or one that holds the page's H1 (a signup hero),
       // is the page, not chrome.
-      if (start !== undefined && i - start <= toks.length * 0.5 && !h1At.some((h) => h > start)) end[start] = i;
+      if (start !== undefined && i - start <= toks.length * 0.5 && lastH1 < start) end[start] = i;
     }
   }
   return end;
@@ -332,8 +335,12 @@ const TEXT_MAX = 300_000;
 const MAX_LINKS_READ = 20_000;
 const FAQ_HEADING = /\b(faqs?|frequently asked)\b|^(common |popular |your |top )?questions( (and|&) answers)?[.:]?$/i;
 /** Elements whose start ends an open heading, term or button that was never closed. */
-const BLOCK = new Set(["h1", "h2", "h3", "h4", "dt", "dd", "dl", "details", "summary", "button", "p", "div", "li", "ul", "ol", "section", "article", "table"]);
-const FAQ_CONTAINER = new Set(["section", "div", "dl", "ul", "ol", "article", "details", "main"]);
+/**
+ * Only elements that can't sit inside a heading or a question: a <div> or
+ * <p> inside an <h1> (split-line hero headings) is part of the heading.
+ */
+const BLOCK = new Set(["h1", "h2", "h3", "h4", "dt", "dd", "dl", "details", "summary", "button", "table"]);
+const FAQ_CONTAINER = new Set(["section", "div", "dl", "ul", "ol", "article", "details", "main", "h2", "h3"]);
 
 type Read = Omit<PageFacts, "url" | "ok" | "status"> & PageContent;
 
@@ -440,7 +447,7 @@ function readPage(html: string, pageUrl: string | null, targets: Set<string> | n
         tableDepth++;
       } else if (t.name === "tr" && tableDepth > 0) {
         rows++;
-      } else if (!capture && (t.name === "h1" || t.name === "h2" || t.name === "h3" || t.name === "summary" || t.name === "dt" || (t.name === "button" && /\baria-(expanded|controls)\b/i.test(t.attrs.slice(0, 2000))))) {
+      } else if (!capture && (t.name === "h1" || t.name === "h2" || t.name === "h3" || t.name === "h4" || t.name === "summary" || t.name === "dt" || (t.name === "button" && /\baria-(expanded|controls)\b/i.test(t.attrs.slice(0, 2000))))) {
         // A button only counts as a question when it opens something (an accordion).
         capture = { name: t.name, text: new Collector(600) };
         if (t.name === "h1" && beforeH1 === -1) beforeH1 = body.parts.length;
@@ -498,17 +505,20 @@ export function extractTitle(html: string): string {
 
 type Raw = { status: number; location: string | null; type: string; body: string | null };
 
-/** Text of a fetched body, in the charset the response or the page declares (UTF-8 otherwise). */
-function decodeBody(bytes: Buffer, contentType: string): string {
+/**
+ * Text of a fetched body, in the charset the response or the page declares
+ * (UTF-8 otherwise). Throws when the charset is one this runtime can't
+ * decode: the page is then "not read", never read as garbage.
+ */
+export function decodeBody(bytes: Buffer, contentType: string): string {
   const declared = /charset\s*=\s*["']?([a-z0-9_-]{2,30})/i.exec(contentType)?.[1] ?? /<meta[^>]{0,200}charset\s*=\s*["']?([a-z0-9_-]{2,30})/i.exec(bytes.subarray(0, 2048).toString("latin1"))?.[1];
-  if (declared && !/^utf-?8$/i.test(declared)) {
-    try {
-      return new TextDecoder(declared).decode(bytes);
-    } catch {
-      // unknown label: fall through to UTF-8
-    }
+  if (!declared || /^utf-?8$/i.test(declared)) return new TextDecoder().decode(bytes);
+  try {
+    return new TextDecoder(declared).decode(bytes);
+  } catch {
+    if (/^(iso-?8859-?1|latin-?1|windows-?1252|cp-?1252|us-ascii|ascii)$/i.test(declared)) return bytes.toString("latin1");
+    throw new Error(`unsupported charset ${declared}`);
   }
-  return new TextDecoder().decode(bytes);
 }
 
 /**
@@ -534,6 +544,7 @@ export function pinnedGet(url: URL, address: string, headers: Record<string, str
       if (settled) return;
       settled = true;
       req.destroy();
+      signal.removeEventListener("abort", onAbort);
       reject(e instanceof Error ? e : new Error("fetch failed"));
     };
     const onAbort = () => fail(new Error("timed out"));
@@ -570,6 +581,13 @@ export function pinnedGet(url: URL, address: string, headers: Record<string, str
         const enc = (one(res.headers["content-encoding"]) ?? "").toLowerCase();
         const stream: Readable = enc.includes("br") ? res.pipe(createBrotliDecompress()) : enc.includes("gzip") ? res.pipe(createGunzip()) : enc.includes("deflate") ? res.pipe(createInflate()) : res;
         const chunks: Buffer[] = [];
+        const finish = (bytes: Buffer) => {
+          try {
+            done(decodeBody(bytes, type));
+          } catch (e) {
+            fail(e);
+          }
+        };
         let size = 0;
         let rawSize = 0;
         const expected = Number(one(res.headers["content-length"]));
@@ -580,12 +598,12 @@ export function pinnedGet(url: URL, address: string, headers: Record<string, str
           chunks.push(c);
           size += c.length;
           // The cap is the one case where a partial body is the intended result.
-          if (size >= MAX_BYTES) done(decodeBody(Buffer.concat(chunks).subarray(0, MAX_BYTES), type));
+          if (size >= MAX_BYTES) finish(Buffer.concat(chunks).subarray(0, MAX_BYTES));
         });
         stream.on("end", () => {
           // "end" also fires in some runtimes when the request is torn down.
           if (signal.aborted || (Number.isFinite(expected) && expected > 0 && rawSize < expected)) return fail(new Error("incomplete response"));
-          done(decodeBody(Buffer.concat(chunks), type));
+          finish(Buffer.concat(chunks));
         });
         stream.on("error", fail);
         res.on("error", fail);

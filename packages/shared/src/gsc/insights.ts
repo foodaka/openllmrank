@@ -12,7 +12,7 @@
 
 import { createHash } from "node:crypto";
 import type { RankComparison } from "./compare";
-import { normalizePageUrl, type PageChecks } from "./page-check";
+import { normalizePageUrl, type PageChecks, INVISIBLE } from "./page-check";
 import type { AiRow, GscSnapshot, KeyedRow, QueryPageRow } from "./snapshot";
 
 export type InsightKind = "striking" | "dropped" | "ai_gap" | "ai_absorbed" | "declining" | "untracked";
@@ -77,6 +77,7 @@ export function tokens(text: string): Set<string> {
   return new Set(
     text
       .toLowerCase()
+      .replace(INVISIBLE, "")
       .replace(/[^\p{L}\p{N}\s-]/gu, " ")
       .split(/[\s-]+/)
       .filter((t) => t.length > 1 && !STOP.has(t))
@@ -373,7 +374,7 @@ const OWN_MIN_WORDS = 100;
 // ── On-page advice, checked against the live page ──────────────────────────
 
 function spaced(text: string): string {
-  return ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+  return ` ${text.toLowerCase().replace(INVISIBLE, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
 }
 
 /**

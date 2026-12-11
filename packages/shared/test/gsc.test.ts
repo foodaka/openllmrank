@@ -58,6 +58,8 @@ import {
   syncGscConnection,
   pinnedGet,
   fetchHtml,
+  decodeBody,
+  brandCore,
   type KeyedRow,
   type PageChecks,
   type PageContent,
@@ -982,6 +984,11 @@ describe("reading real-world and broken pages", () => {
     expect(f.opening).toContain("Übung & más");
     expect(coverage(f.title, "café con leche recetas")).toBe("phrase");
     expect(coverage("歩数計アプリ おすすめ", "歩数計 アプリ")).toBe("phrase");
+    // Soft hyphens in long words don't split them.
+    const de = extractPageFacts("<h1>Versicherungs&shy;vergleich f&uuml;r Familien</h1>", P, new Set());
+    expect(de.h1).toEqual(["Versicherungsvergleich für Familien"]);
+    expect(coverage(de.h1[0]!, "versicherungsvergleich")).toBe("phrase");
+    expect(coverage(`Versicherungs${String.fromCharCode(0xad)}vergleich`, "versicherungsvergleich")).toBe("phrase");
   });
 
   test("an H1 in a signup form, or after an unclosed <dt>, is still found", () => {
@@ -989,6 +996,19 @@ describe("reading real-world and broken pages", () => {
     expect(extractPageFacts(hero, P, new Set()).h1).toEqual(["Step counter app"]);
     expect(extractPageFacts("<dl><dt>Price<dd>Free</dl><h1>Step counter app</h1><p>x</p>", P, new Set()).h1).toEqual(["Step counter app"]);
     expect(extractPageContent("<main><button><h3>Team leaderboards</h3></button><p>x</p></main>").headings).toEqual(["Team leaderboards"]);
+    // A heading or question split into lines with <div> or <p> is still one heading.
+    expect(extractPageFacts('<h1 class="hero"><div class="line">Step counter app</div><div class="line">for busy teams</div></h1><p>x</p>', P, new Set()).h1).toEqual(["Step counter app for busy teams"]);
+    expect(extractPageFacts("<h1><p>Step counter app</p></h1>", P, new Set()).h1).toEqual(["Step counter app"]);
+    expect(extractPageContent("<main><h2><div>Team leaderboards</div></h2></main>").headings).toEqual(["Team leaderboards"]);
+    const q = (t: string) => `<details><summary><div>${t}</div></summary><p>a</p></details>`;
+    expect(extractPageContent(`<main>${q("Is it free?")}${q("Does it sync?")}${q("Who is it for?")}</main>`).hasFaq).toBe(true);
+    expect(extractPageContent("<main><h4>Is it free?</h4><h4>Does it sync?</h4><h4>Who is it for?</h4></main>").hasFaq).toBe(true);
+    expect(extractPageContent('<main><h2 id="faq">Got questions?</h2></main>').hasFaq).toBe(true);
+    // Many H1s followed by many navigation blocks used to take seconds.
+    const start = performance.now();
+    extractPageFacts("<h1>".repeat(100_000) + "<nav></nav>".repeat(75_000), P, new Set());
+    extractPageFacts("<h1>".repeat(100_000) + "<form></form>".repeat(60_000), P, new Set());
+    expect(performance.now() - start).toBeLessThan(1500);
   });
 
   test("an FAQ needs more than the word 'questions', a menu link or three buttons", () => {
@@ -1017,6 +1037,11 @@ describe("reading real-world and broken pages", () => {
     // With no brand name, a hosting domain gives nothing to look for.
     expect(mentionNames(null, "acme.vercel.app")).toEqual([]);
     expect(mentionNames(null, "getacme.com")).toEqual(["getacme"]);
+    // A legal suffix isn't part of how anyone writes the name.
+    expect(mentionNames("Acme Inc.", "acme.com")).toEqual(["acme"]);
+    expect(brandCore("Acme, LLC")).toBe("Acme");
+    expect(brandCore("Co Ltd")).toBe("Co Ltd");
+    expect(mentionsName("Acme is listed here.", mentionNames("Acme Inc.", "acme.com"))).toBe(true);
   });
 
   describe("the pinned fetch", () => {
@@ -1066,6 +1091,20 @@ describe("reading real-world and broken pages", () => {
       } finally {
         s.close();
       }
+    });
+
+    test("a charset this runtime can't decode makes the page unread, not garbage", () => {
+      expect(decodeBody(Buffer.from("<title>Caf\xe9</title>", "latin1"), "text/html; charset=windows-1252")).toBe("<title>Café</title>");
+      expect(decodeBody(Buffer.from('<meta charset="iso-8859-1"><title>Caf\xe9</title>', "latin1"), "text/html")).toContain("Café");
+      const cyrillic = Buffer.from([0xd8, 0xe0, 0xe3, 0xee, 0xec, 0xe5, 0xf0]);
+      let out: string | null = null;
+      try {
+        out = decodeBody(cyrillic, "text/html; charset=windows-1251");
+      } catch {
+        out = null;
+      }
+      // Either decoded correctly (Node) or refused (Bun); never replacement characters.
+      expect(out === null || out === "Шагомер").toBe(true);
     });
 
     test("a private address is refused before any request, including after a redirect", async () => {

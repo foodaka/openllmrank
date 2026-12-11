@@ -5,6 +5,7 @@
 // All numbers arrive precomputed from lib/google-page-data.ts.
 
 import { useMemo, useRef, useState } from "react";
+import { stripChatMarkers } from "@/lib/chat-markers";
 import { useRouter } from "next/navigation";
 import type { GscSite } from "@openllmrank/shared/gsc";
 import type { GscConnection } from "@/lib/google-search";
@@ -522,15 +523,6 @@ function Ask({ brandId }: { brandId: string }) {
 }
 
 /** Minimal, safe rendering: paragraphs, bullets and **bold**. No HTML. */
-/**
- * The report page turns [Q3] and [Q3/openai] into links to that question's
- * answers. This page has no such rows to link to, so the markers (and any
- * internal data label the model echoes) are removed instead of shown raw.
- */
-export function stripChatMarkers(text: string): string {
-  return text.replace(/[ \t]*\[(?:Q\d+(?:\/[A-Za-z0-9_-]+)*(?:\s*,\s*Q\d+(?:\/[A-Za-z0-9_-]+)*)*|GOOGLE DATA|REPORT DATA)\]/g, "");
-}
-
 function AnswerText({ text: raw }: { text: string }) {
   const text = stripChatMarkers(raw);
   const blocks = text.split(/\n{2,}/).map((b) => b.trim()).filter(Boolean);

@@ -355,8 +355,14 @@ const HOSTING = /\.(vercel\.app|netlify\.app|github\.io|pages\.dev|web\.app|hero
  * the advice can quote what was matched. Empty when the name is too short
  * to tell from an ordinary word, or the site sits on a hosting domain.
  */
+/** "Acme Inc." is written "Acme" everywhere but the footer. */
+export function brandCore(brandName: string): string {
+  const core = brandName.trim().replace(/[,\s]+(inc|llc|ltd|limited|gmbh|corp|corporation|co|plc|ag|bv|pty|sas|srl)\.?$/i, "").trim();
+  return core.replace(/[^\p{L}\p{N}]/gu, "").length >= 3 ? core : brandName.trim();
+}
+
 export function mentionNames(brandName: string | null | undefined, host: string): string[] {
-  const brand = plain(brandName ?? "");
+  const brand = plain(brandCore(brandName ?? ""));
   if (brand.replace(/ /g, "").length >= 3) return [brand];
   const h = host.toLowerCase();
   if (HOSTING.test(h)) return [];
@@ -453,7 +459,7 @@ export async function compareWithRanking(args: {
     query: args.query,
     checkedAt: (args.now ?? new Date()).toISOString(),
     country: market.country,
-    ...(names.length > 0 ? { mentionName: cleanQuery(args.brandName?.trim() || names[0]!, 60) } : {}),
+    ...(names.length > 0 ? { mentionName: cleanQuery((args.brandName?.trim() && plain(brandCore(args.brandName)) === names[0] ? brandCore(args.brandName) : names[0]!), 60) } : {}),
     ownPosition: ownIdx === -1 ? null : results[ownIdx]!.position,
     own: {
       url: args.ownUrl,
