@@ -1184,9 +1184,12 @@ export function computeRivalNotes(args: {
     if (existed) continue;
 
     if (src.category === "competitor" && newCompetitorPages.length < maxPages) {
+      // The page's own domain says whose page it is. competitorsPresent also
+      // lists every rival named in the answers that cited it, alphabetically,
+      // so taking its first entry could credit one rival's page to another.
       const comp =
-        src.competitorsPresent[0] ??
         matchCompetitorForDomain(src.domain, args.competitorNames, competitorWebsites) ??
+        src.competitorsPresent[0] ??
         src.domain;
       newCompetitorPages.push({
         url: src.url,

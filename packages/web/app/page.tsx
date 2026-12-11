@@ -4,9 +4,9 @@ import { ContactLink } from "./_components/contact-link";
 import { getAllPosts } from "../lib/blog";
 import { googleSearchOpenToAll } from "@openllmrank/shared/gsc";
 
-const HOME_TITLE = "How AI Recommends Your Brand vs. Competitors | OpenLLMRank";
+const HOME_TITLE = "AI Visibility Tool for ChatGPT, Claude & Gemini — $49/mo | OpenLLMRank";
 const HOME_DESCRIPTION =
-  "Track how ChatGPT, Claude, Gemini, Perplexity, and Grok recommend your brand vs. competitors: citation rates, the exact searches AI runs, and which rival pages it started citing this week. Free snapshot; tracking from $49/mo.";
+  "OpenLLMRank is an AI visibility tool that tracks how often ChatGPT, Claude, Gemini, Perplexity and Grok recommend your brand versus competitors, every week. Free snapshot; tracking from $49/mo.";
 
 export const metadata = {
   title: { absolute: HOME_TITLE },
@@ -47,6 +47,8 @@ const WEEKLY_FEATURES: {
   short: string;
   body: string;
   example: string;
+  /** Screenshot of this view in the dashboard, taken on the demo brand. */
+  shot: { src: string; width: number; height: number; alt: string };
   link?: { href: string; label: string };
 }[] = [
   {
@@ -55,6 +57,7 @@ const WEEKLY_FEATURES: {
     title: "Which competitor pages AI started citing",
     short: "a weekly diff of newly cited competitor pages and listicles",
     body: "Each run is compared with the last one. New competitor pages, comparison pages, and listicles that started getting cited are listed in your dashboard and your weekly email.",
+    shot: { src: "/landing/dashboard-rival-notes.webp", width: 1592, height: 700, alt: "Rival notes in the dashboard: a competitor\u2019s new /vs/ page and blog post, newly cited by all five engines, and a listicle that names three rivals but not the brand." },
     example: "\u201cCompetitor A\u2019s /vs/your-brand page is now cited by Perplexity and Gemini on 3 of your buying questions.\u201d",
   },
   {
@@ -63,6 +66,7 @@ const WEEKLY_FEATURES: {
     title: "The exact searches AI ran before answering",
     short: "the live web searches Gemini, OpenAI, and Claude ran for each prompt",
     body: "Grounded models search the web before they recommend anything, usually with different words than your buyer used. We capture those searches from Gemini, OpenAI, and Claude so you know which queries your pages have to win.",
+    shot: { src: "/landing/dashboard-fan-out.webp", width: 1528, height: 738, alt: "A tracked question in the dashboard with its citation rate per engine and the three web searches the engines ran before answering." },
     example: "Buyer asks: \u201cbest CRM for a small agency\u201d. Gemini searches: \u201cCRM for agencies under 20 people pricing\u201d.",
     link: { href: "/blog/what-is-query-fan-out", label: "What is query fan-out?" },
   },
@@ -72,6 +76,7 @@ const WEEKLY_FEATURES: {
     title: "Third-party pages to pitch, checked",
     short: "cited third-party pages fetched and checked for your brand and rivals",
     body: "We fetch the review sites and roundups AI cites most for your category and read the page. You get a list split into \u201cconfirmed missing\u201d and \u201calready mentions you\u201d, with the rivals each page names.",
+    shot: { src: "/landing/dashboard-outreach.webp", width: 1592, height: 654, alt: "The sources list in the dashboard: third-party pages AI cited, the rivals each names, and whether the brand is verified on the page or confirmed missing." },
     example: "\u201cbest-crm-tools-2026 on a review blog: names Competitor A and B. Your brand: not on the page.\u201d",
   },
   {
@@ -80,6 +85,7 @@ const WEEKLY_FEATURES: {
     title: "The /vs/ pages you are missing",
     short: "the exact comparison pages to publish when rivals win head-to-head prompts",
     body: "When a rival wins comparison questions, or its own /vs/ page gets cited, the action plan names the page you should publish, the buyer questions it must answer, and a prompt you can hand to your coding agent.",
+    shot: { src: "/landing/dashboard-comparison-gap.webp", width: 1592, height: 798, alt: "An action in the dashboard: publish a /vs/ comparison page, with the evidence behind it and a button to copy a coding-agent prompt." },
     example: "\u201cPublish /vs/competitor-a. Answer: pricing, migration, and who each is better for.\u201d",
   },
 ];
@@ -117,6 +123,26 @@ const FIT: { who: string; verdict: string; tone: "yes" | "no"; body: string; lin
     verdict: "Probably not",
     tone: "no",
     body: "Local recommendations lean on your Google Business Profile and reviews. Start there; it is a different job from this one.",
+  },
+];
+
+// What else is in the dashboard besides the weekly run.
+const ALSO: { title: string; body: string }[] = [
+  {
+    title: "Question research",
+    body: "Pulls Google and AI search demand for your category and groups it into buyer questions, so you track what people really ask.",
+  },
+  {
+    title: "Every brand in one place",
+    body: "Add a client or a second product and switch between them. One subscription covers them all.",
+  },
+  {
+    title: "Fixes your coding agent can run",
+    body: "Each recommendation comes as a prompt, and the agent plugin lets Claude Code read your results and check AI crawler access directly.",
+  },
+  {
+    title: "The evidence, kept",
+    body: "Every answer, cited source and search is stored with the run, so a number on the chart always leads back to what the engine said.",
   },
 ];
 
@@ -215,7 +241,7 @@ export default function HomePage() {
             <a href="#how-it-works">How it works</a>
           </li>
           <li>
-            <a href="#sample">Sample report</a>
+            <a href="#pricing">Pricing</a>
           </li>
           <li>
             <Link href="/snapshot">Free snapshot</Link>
@@ -244,15 +270,16 @@ export default function HomePage() {
       <main>
         <section className="hero wrap">
           <div className="hero-text">
-            <span className="kicker">AI-search visibility report</span>
+            <span className="kicker">AI visibility tool</span>
             <h1 className="hero-headline">
-              When buyers ask AI,<br />does your brand<br /><em>make the shortlist?</em>
+              When buyers<br />ask ChatGPT,<br />does your brand<br /><em>make the shortlist?</em>
             </h1>
             <p className="hero-sub">
-              See where your brand gets cited, who shows up instead, the
-              exact searches AI runs before it answers, and which rival pages
-              it started citing this week. Backed by responses and sources
-              from five AI providers.
+              OpenLLMRank is an AI visibility tool that tracks how often
+              ChatGPT, Claude, Gemini, Perplexity and Grok recommend your
+              brand versus competitors. Every week it shows who was named
+              instead, the searches AI ran before answering, and which rival
+              pages it started citing.
             </p>
             {/* A plain GET form: works without JavaScript and keeps this page
                 static. /snapshot prefills its own form from ?website=. */}
@@ -278,11 +305,11 @@ export default function HomePage() {
                 Or start tracking &mdash; $49/month
               </Link>
             </p>
-            <p className="hero-plan-note">Free snapshot, no card{googleStart ? <>, or <a href="#google-search">start free from Search Console</a></> : null}. Track weekly for $49/month, or get one report for $79.</p>
+            <p className="hero-plan-note">Free snapshot, no card{googleStart ? <>, or <a href="#google-search">start free from Search Console</a></> : null}. Weekly tracking is $49/month.</p>
           </div>
 
-            <div className="report-providers" aria-label="Providers included in every report">
-              <span className="kicker">Included in every report</span>
+            <div className="report-providers" aria-label="AI providers asked in every run">
+              <span className="kicker">Every run asks all five</span>
               <ul>
                 <li>
                   <img className="provider-logo" src="/providers/openai.svg" alt="" width="24" height="24" />
@@ -307,66 +334,56 @@ export default function HomePage() {
               </ul>
             </div>
 
-          <aside className="hero-sample" aria-label="Sample report data">
-            <div className="sample-masthead">
-              <span className="kicker">Inside your report</span>
-              <span className="sample-badge">Illustrative sample</span>
-            </div>
-            <p className="sample-question">
-              &ldquo;What&rsquo;s the best CRM<br />for B2B SaaS?&rdquo;
-            </p>
-            <div className="sample-score">
-              <div><strong>12<span>%</span></strong><span className="sample-caption">Your brand&rsquo;s citation rate</span></div>
-              <p><b>55 percentage points</b><br />behind the leading competitor</p>
-            </div>
-            <div className="sample-rankings" aria-label="Illustrative citation rates">
-              <div className="sample-ranking own"><span>Your brand</span><div className="sample-track"><span style={{ width: "12%" }} /></div><strong>12%</strong></div>
-              <div className="sample-ranking"><span>Competitor A</span><div className="sample-track"><span style={{ width: "67%" }} /></div><strong>67%</strong></div>
-              <div className="sample-ranking"><span>Competitor B</span><div className="sample-track"><span style={{ width: "41%" }} /></div><strong>41%</strong></div>
-            </div>
-            <div className="sample-takeaway">
-              <span className="kicker">From insight to action</span>
-              <p>Find the questions you&rsquo;re missing.<br />See the evidence. Know what to fix.</p>
-              <Link href="/sample-report.html">Explore a sample report <span aria-hidden="true">↗</span></Link>
-            </div>
-          </aside>
+          <figure className="hero-shot">
+            <img
+              src="/landing/dashboard-overview.webp"
+              width={1608}
+              height={1744}
+              alt="The dashboard overview for a demo brand: cited in 31% of tracked answers, up from 27% a week ago, with a chart of its citation rate against the leading competitor over eight weekly runs."
+              decoding="async"
+            />
+            <figcaption>
+              The dashboard, on a demo brand with invented data.{" "}
+              <a href="#every-week">See what else is inside <span aria-hidden="true">↓</span></a>
+            </figcaption>
+          </figure>
         </section>
 
         <section id="how-it-works" className="wrap">
           <hr className="rule" />
           <span className="kicker">How it works</span>
           <h2 className="section-headline">
-            Three steps. One Monday morning.
+            Set it up once. It reports back every week.
           </h2>
 
           <div className="steps">
             <article className="step">
               <span className="step-num">01</span>
-              <h3>Tell us about your brand</h3>
+              <h3>Give us your website</h3>
               <p>
-                A short wizard asks for your brand name, a handful of
-                competitors, and a few buying questions your customers ask AI
-                tools. Takes about three minutes.
+                We read it and draft your competitors and the buying
+                questions your customers ask AI. You edit the list. It takes
+                about three minutes.
               </p>
             </article>
             <article className="step">
               <span className="step-num">02</span>
-              <h3>We run a repeatable test</h3>
+              <h3>We ask all five engines, every week</h3>
               <p>
-                Behind the scenes we run each prompt three times through current
-                OpenAI, Anthropic, Google Gemini, Perplexity, and xAI Grok
-                models with web search, capture every
-                answer, and extract every brand citation. No spreadsheets. No screenshots.
+                Each question goes three times through current OpenAI,
+                Anthropic, Google Gemini, Perplexity, and xAI Grok models
+                with web search on. We keep every answer, every cited source,
+                and the searches the engine ran.
               </p>
             </article>
             <article className="step">
               <span className="step-num">03</span>
-              <h3>You get the receipts</h3>
+              <h3>You see what changed</h3>
               <p>
-                Within fifteen minutes, an emailed editorial report tells you
-                where you&rsquo;re cited, where your competitors are cited
-                instead, which third-party pages to pitch, and a prioritized
-                action plan linked to the source evidence we captured.
+                The first results land within fifteen minutes. After that the
+                dashboard charts your citation rate run over run, and a
+                weekly email lists what moved: rival pages newly cited,
+                third-party pages to pitch, and the pages to publish next.
               </p>
             </article>
           </div>
@@ -374,29 +391,45 @@ export default function HomePage() {
 
         <section id="every-week" className="wrap">
           <hr className="rule" />
-          <span className="kicker">What tracking watches every week</span>
+          <span className="kicker">Inside the dashboard</span>
           <h2 className="section-headline">
             Not just a score. The reasons why.
           </h2>
           <p className="section-sub">
             A citation rate tells you that you&rsquo;re losing. These four tell
-            you to whom, on which pages, and what to publish next.
+            you to whom, on which pages, and what to publish next. The
+            screenshots are the real dashboard on a demo brand; its names and
+            numbers are invented.
           </p>
           <div className="features">
             {WEEKLY_FEATURES.map((f) => (
               <article key={f.id} id={f.id} className="feature">
-                <span className="kicker">{f.kicker}</span>
-                <h3>{f.title}</h3>
-                <p>{f.body}</p>
-                <p className="feature-example">{f.example}</p>
-                {f.link ? (
-                  <Link href={f.link.href} className="feature-link">
-                    {f.link.label} &rarr;
-                  </Link>
-                ) : null}
+                <div className="feature-text">
+                  <span className="kicker">{f.kicker}</span>
+                  <h3>{f.title}</h3>
+                  <p>{f.body}</p>
+                  {f.link ? (
+                    <Link href={f.link.href} className="feature-link">
+                      {f.link.label} &rarr;
+                    </Link>
+                  ) : null}
+                </div>
+                <figure className="shot">
+                  <img src={f.shot.src} width={f.shot.width} height={f.shot.height} alt={f.shot.alt} loading="lazy" decoding="async" />
+                </figure>
               </article>
             ))}
           </div>
+
+          <h3 className="also-title">Also in the dashboard</h3>
+          <dl className="also">
+            {ALSO.map((a) => (
+              <div key={a.title}>
+                <dt>{a.title}</dt>
+                <dd>{a.body}</dd>
+              </div>
+            ))}
+          </dl>
         </section>
 
         {googleStart ? (
@@ -437,6 +470,43 @@ export default function HomePage() {
           </section>
         ) : null}
 
+        <section id="pricing" className="wrap">
+          <hr className="rule" />
+          <span className="kicker">Pricing</span>
+          <h2 className="section-headline">Look for free. Pay when you want it watched.</h2>
+          <div className="plans">
+            <article className="plan">
+              <span className="kicker">Free snapshot</span>
+              <p className="plan-price">$0</p>
+              <p>
+                One look at who the five engines recommend for your buyers&rsquo;
+                questions. No card.{googleStart ? " Search Console data is free too." : ""}
+              </p>
+              <Link href="/snapshot" className="btn-text">Get a free snapshot &rarr;</Link>
+            </article>
+            <article className="plan plan-main">
+              <span className="kicker">Weekly tracking</span>
+              <p className="plan-price">$49<span> a month</span></p>
+              <p>
+                Your first run today, then a fresh one every week, the
+                dashboard, and the weekly email. Weekly on up to three brands,
+                monthly beyond that. Cancel any time.
+              </p>
+              <Link href="/wizard/brand" className="btn-primary">Start tracking</Link>
+            </article>
+            <article className="plan">
+              <span className="kicker">One report</span>
+              <p className="plan-price">$79<span> once</span></p>
+              <p>
+                A single run as an emailed report, within fifteen minutes.
+                No dashboard or trend. Refunded automatically if we
+                can&rsquo;t generate it.
+              </p>
+              <Link href="/sample-report.html" className="btn-text">Open a sample report &rarr;</Link>
+            </article>
+          </div>
+        </section>
+
         <section id="fit" className="wrap">
           <hr className="rule" />
           <span className="kicker">Is this for you?</span>
@@ -454,22 +524,134 @@ export default function HomePage() {
           </div>
         </section>
 
-        <section id="sample" className="wrap">
+        <section id="faq" className="wrap">
           <hr className="rule" />
-          <span className="kicker">Sample report</span>
-          <h2 className="section-headline">
-            This is what you receive.
-          </h2>
-          <p className="section-sub">
-            An illustrative dataset rendered through the exact report code a
-            paying customer gets. Click through &mdash; it&rsquo;s a real HTML
-            page, not a screenshot.
-          </p>
-          <p>
-            <Link href="/sample-report.html" className="btn-text">
-              Open the sample report &rarr;
-            </Link>
-          </p>
+          <span className="kicker">Frequently asked</span>
+          <h2 className="section-headline">Questions worth asking.</h2>
+
+          <dl className="faq">
+            <dt>What does it cost?</dt>
+            <dd>
+              Tracking is $49 a month: your first run today, a fresh run
+              every week across all five engines including Claude, Gemini,
+              and Grok, and a dashboard that shows whether your citation rate
+              is moving. Weekly runs cover up to three brands; past that the
+              schedule is monthly. Cancel any time from the billing portal. A
+              single report is $79 if you only want a snapshot.
+            </dd>
+
+            <dt>What do I see in the dashboard?</dt>
+            <dd>
+              Your citation rate over time, per question and per engine, next
+              to each competitor&rsquo;s. Under that: the pages AI cited, the
+              searches it ran, what changed since the last run, and a
+              prioritized list of pages to publish or pitch. The first run
+              finishes within fifteen minutes, and each week&rsquo;s changes
+              are also emailed to you.
+            </dd>
+
+            <dt>Why not just ask ChatGPT myself?</dt>
+            <dd>
+              You can. But AI answers vary run to run, web search
+              results shift, and a single conversation is a sample size of
+              one. We run your prompts multiple times across multiple models
+              with web search, then parse every response for brand mentions.
+              You get the trend, not the anecdote.
+            </dd>
+
+            <dt>Is this exactly what I will see in the ChatGPT or Claude app?</dt>
+            <dd>
+              No, and any honest visibility tool should say so. We query the
+              providers&rsquo; grounded APIs. Consumer apps can use different model
+              versions, system instructions, rollouts, and personalization.
+              The numbers are a reproducible directional benchmark, not a promise
+              that every user will receive the same answer.
+            </dd>
+
+            <dt>Why track instead of buying one report?</dt>
+            <dd>
+              A single run is a snapshot with sampling noise in it. The
+              question that matters is whether the pages you ship move the
+              number, and that takes a second run to answer. Tracking re-runs
+              the same questions every week and charts the answer; a one-off
+              report is there for a quick look, or use the open-source CLI to
+              run it on your own schedule.
+            </dd>
+
+            <dt>Is the underlying CLI open source?</dt>
+            <dd>
+              Yes. The full <a href="https://github.com/foodaka/openllmrank">openllmrank CLI</a> is
+              MIT-licensed on npm. Bring your own OpenAI, Anthropic, Gemini,
+              Perplexity, or xAI key
+              and you can self-host the entire system for the cost of a few
+              API calls. We charge for the hosted version because most
+              marketing leads can&rsquo;t (and shouldn&rsquo;t need to) run
+              a CLI.
+            </dd>
+
+            <dt>Can I see what ChatGPT and Gemini actually search for?</dt>
+            <dd>
+              Yes. Before a grounded model answers, it runs its own web
+              searches &mdash; often several, worded differently from the
+              buyer&rsquo;s question. That is query fan-out. Gemini, OpenAI,
+              and Claude return those searches in their API responses, and we
+              store them with every answer, so the dashboard shows the exact
+              queries behind each recommendation. Those are the queries your
+              pages need to rank for.{" "}
+              <Link href="/blog/what-is-query-fan-out">How query fan-out works</Link>.
+            </dd>
+
+            <dt>How do I know which competitor pages AI is citing?</dt>
+            <dd>
+              Every run records each source URL the engines cite. Weekly
+              tracking compares this run with the last and lists the rival
+              pages, comparison pages, and listicles that newly started
+              getting cited. That goes into the dashboard and the weekly
+              email, so you see a competitor&rsquo;s new page working before
+              it shows up in your pipeline.
+            </dd>
+
+            <dt>Which review sites and listicles should I pitch?</dt>
+            <dd>
+              The ones AI already cites for your category that don&rsquo;t
+              mention you. We fetch the top cited third-party pages and read
+              them, so the outreach list separates &ldquo;confirmed
+              missing&rdquo; from &ldquo;already mentions you&rdquo;. That
+              saves you emailing an editor about a page you&rsquo;re already on.
+            </dd>
+
+            <dt>What if my brand has zero citations?</dt>
+            <dd>
+              Then the first run is the most useful one you&rsquo;ll get. We&rsquo;ll
+              show you exactly which competitors are getting cited, on which
+              prompts, and — when the provider returns source citations —
+              which pages may be contributing. The
+              empty state is the value &mdash; you can&rsquo;t fix what you
+              can&rsquo;t see.
+            </dd>
+
+            <dt>Do I need an agency to get recommended by AI?</dt>
+            <dd>
+              Not to find out where you stand. Agencies that do this work
+              start with the same audit: buyer questions tested across the AI
+              assistants, a map of who gets cited instead of you, and the
+              pages to publish. That is what tracking gives you, every week,
+              for $49 a month. If you then want someone to write and ship the
+              pages, hire them with the evidence in hand.
+            </dd>
+            {googleStart ? (
+              <>
+                <dt>Does it connect to Google Search Console?</dt>
+                <dd>
+                  Yes, and that part is free. Connect a property with read-only
+                  access and you get your clicks, impressions and positions,
+                  Google&rsquo;s AI Overviews and AI Mode data, and the real
+                  searches worth tracking as AI questions.{" "}
+                  <Link href="/login?next=/dashboard/brands/new">Connect Search Console</Link>.
+                </dd>
+              </>
+            ) : null}
+          </dl>
         </section>
 
         {/* Free tool: top-of-funnel entry for the paid report. The crawl
@@ -529,138 +711,9 @@ export default function HomePage() {
           </p>
         </section>
 
-        <section id="faq" className="wrap">
-          <hr className="rule" />
-          <span className="kicker">Frequently asked</span>
-          <h2 className="section-headline">Questions worth asking.</h2>
-
-          <dl className="faq">
-            <dt>What does it cost?</dt>
-            <dd>
-              Tracking is $49 a month: your first report today, a fresh run
-              every week across all five engines including Claude, Gemini,
-              and Grok, and a dashboard that shows whether your citation rate
-              is moving. Weekly runs cover up to three brands; past that the
-              schedule is monthly. Cancel any time from the billing portal. A
-              single report is $79 if you only want a snapshot.
-            </dd>
-
-            <dt>What is in a report?</dt>
-            <dd>
-              Citation rates per prompt, a gap analysis versus your
-              competitors, and concrete content recommendations to close the
-              gaps we found, delivered by email within fifteen minutes. If we
-              can&rsquo;t generate it, we refund the report automatically
-              within an hour.
-            </dd>
-
-            <dt>Why not just ask ChatGPT myself?</dt>
-            <dd>
-              You can. But AI answers vary run to run, web search
-              results shift, and a single conversation is a sample size of
-              one. We run your prompts multiple times across multiple models
-              with web search, then parse every response for brand mentions.
-              You get the trend, not the anecdote.
-            </dd>
-
-            <dt>Is this exactly what I will see in the ChatGPT or Claude app?</dt>
-            <dd>
-              No, and any honest visibility tool should say so. We query the
-              providers&rsquo; grounded APIs. Consumer apps can use different model
-              versions, system instructions, rollouts, and personalization.
-              The report is a reproducible directional benchmark, not a promise
-              that every user will receive the same answer.
-            </dd>
-
-            <dt>Why track instead of buying one report?</dt>
-            <dd>
-              A single run is a snapshot with sampling noise in it. The
-              question that matters is whether the pages you ship move the
-              number, and that takes a second run to answer. Tracking re-runs
-              the same questions every week and charts the answer; a one-off
-              report is there for a quick look, or use the open-source CLI to
-              run it on your own schedule.
-            </dd>
-
-            <dt>Is the underlying CLI open source?</dt>
-            <dd>
-              Yes. The full <a href="https://github.com/foodaka/openllmrank">openllmrank CLI</a> is
-              MIT-licensed on npm. Bring your own OpenAI, Anthropic, Gemini,
-              Perplexity, or xAI key
-              and you can self-host the entire system for the cost of a few
-              API calls. We charge for the hosted version because most
-              marketing leads can&rsquo;t (and shouldn&rsquo;t need to) run
-              a CLI.
-            </dd>
-
-            <dt>Can I see what ChatGPT and Gemini actually search for?</dt>
-            <dd>
-              Yes. Before a grounded model answers, it runs its own web
-              searches &mdash; often several, worded differently from the
-              buyer&rsquo;s question. That is query fan-out. Gemini, OpenAI,
-              and Claude return those searches in their API responses, and we
-              store them with every answer, so the report shows the exact
-              queries behind each recommendation. Those are the queries your
-              pages need to rank for.{" "}
-              <Link href="/blog/what-is-query-fan-out">How query fan-out works</Link>.
-            </dd>
-
-            <dt>How do I know which competitor pages AI is citing?</dt>
-            <dd>
-              Every run records each source URL the engines cite. Weekly
-              tracking compares this run with the last and lists the rival
-              pages, comparison pages, and listicles that newly started
-              getting cited. That goes into the dashboard and the weekly
-              email, so you see a competitor&rsquo;s new page working before
-              it shows up in your pipeline.
-            </dd>
-
-            <dt>Which review sites and listicles should I pitch?</dt>
-            <dd>
-              The ones AI already cites for your category that don&rsquo;t
-              mention you. We fetch the top cited third-party pages and read
-              them, so the outreach list separates &ldquo;confirmed
-              missing&rdquo; from &ldquo;already mentions you&rdquo;. That
-              saves you emailing an editor about a page you&rsquo;re already on.
-            </dd>
-
-            <dt>What if my brand has zero citations?</dt>
-            <dd>
-              You&rsquo;ll get the most useful report of all. We&rsquo;ll
-              show you exactly which competitors are getting cited, on which
-              prompts, and — when the provider returns source citations —
-              which pages may be contributing. The
-              empty state is the value &mdash; you can&rsquo;t fix what you
-              can&rsquo;t see.
-            </dd>
-
-            <dt>Do I need an agency to get recommended by AI?</dt>
-            <dd>
-              Not to find out where you stand. Agencies that do this work
-              start with the same audit: buyer questions tested across the AI
-              assistants, a map of who gets cited instead of you, and the
-              pages to publish. That is what a report gives you, every week,
-              for $49 a month. If you then want someone to write and ship the
-              pages, hire them with the evidence in hand.
-            </dd>
-            {googleStart ? (
-              <>
-                <dt>Does it connect to Google Search Console?</dt>
-                <dd>
-                  Yes, and that part is free. Connect a property with read-only
-                  access and you get your clicks, impressions and positions,
-                  Google&rsquo;s AI Overviews and AI Mode data, and the real
-                  searches worth tracking as AI questions.{" "}
-                  <Link href="/login?next=/dashboard/brands/new">Connect Search Console</Link>.
-                </dd>
-              </>
-            ) : null}
-          </dl>
-        </section>
-
         <section className="wrap cta-final">
           <hr className="rule" />
-          <h2 className="section-headline">Ready to investigate?</h2>
+          <h2 className="section-headline">See where you stand this week.</h2>
           <p>
             <Link href="/wizard/brand" className="btn-primary">
               Start tracking &mdash; $49/month
@@ -746,26 +799,13 @@ export default function HomePage() {
         .report-providers li { display: flex; align-items: center; gap: 8px; min-height: 36px; }
         .provider-logo { display: block; width: 20px; height: 20px; flex: 0 0 20px; }
         .report-providers strong { font-family: var(--font-display); font-size: 18px; font-weight: 500; }
-        .hero-sample { grid-column: 2; grid-row: 1; background: var(--paper); border: 1px solid var(--line); border-top: 3px solid var(--accent); border-radius: 3px; padding: 28px; box-shadow: 8px 8px 0 var(--soft); }
+        .hero-shot { grid-column: 2; grid-row: 1; margin: 0; }
+        .hero-shot img, .shot img { display: block; width: 100%; height: auto; background: var(--paper); border: 1px solid var(--line); border-top: 3px solid var(--accent); border-radius: 3px; }
+        .hero-shot img { box-shadow: 8px 8px 0 var(--soft); }
+        .hero-shot figcaption { font-size: 13px; color: var(--muted); margin-top: 18px; }
+        .shot { margin: 0; }
         .sample-masthead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
         .sample-badge { color: var(--muted); font-size: 12px; }
-        .sample-question { font-family: var(--font-display); font-size: 28px; line-height: 1.2; margin: 24px 0; color: var(--ink); }
-        .sample-score { display: flex; align-items: flex-end; gap: 24px; padding-bottom: 24px; border-bottom: 1px solid var(--line); }
-        .sample-score strong { display: block; font-family: var(--font-display); font-size: 68px; line-height: 1; font-weight: 500; letter-spacing: -.04em; color: var(--accent); }
-        .sample-score strong span { font-size: 36px; margin-left: 4px; }
-        .sample-caption { display: block; color: var(--muted); font-size: 13px; margin-top: 8px; }
-        .sample-score p { font-size: 13px; color: var(--muted); margin: 0 0 2px; line-height: 1.5; }
-        .sample-score b { font-weight: 500; color: var(--loss); }
-        .sample-rankings { display: grid; gap: 16px; padding: 24px 0; }
-        .sample-ranking { display: grid; grid-template-columns: 108px 1fr 34px; gap: 12px; align-items: center; font-size: 14px; color: var(--muted); }
-        .sample-ranking strong { color: var(--ink); font-variant-numeric: tabular-nums; text-align: right; font-weight: 500; }
-        .sample-ranking.own > span { color: var(--accent); font-weight: 500; }
-        .sample-track { height: 7px; border-radius: 2px; background: var(--soft); overflow: hidden; }
-        .sample-track span { display: block; height: 100%; background: var(--accent-2); border-radius: 2px; }
-        .sample-ranking.own .sample-track span { background: var(--accent); }
-        .sample-takeaway { border-top: 1px solid var(--line); padding-top: 20px; }
-        .sample-takeaway p { font-size: 16px; line-height: 1.5; margin: 8px 0; }
-        .sample-takeaway a { display: inline-flex; align-items: center; gap: 12px; min-height: 44px; font-size: 14px; font-weight: 500; }
 
         .section-headline {
           font-size: 44px;
@@ -804,28 +844,18 @@ export default function HomePage() {
           font-size: 16px;
         }
 
-        .features {
-          display: grid;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 0 48px;
-          margin-top: 16px;
-        }
+        .features { margin-top: 16px; }
         .feature {
-          padding: 28px 0;
+          display: grid;
+          grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+          gap: 48px;
+          align-items: start;
+          padding: 32px 0;
           border-top: 1px solid var(--line);
           scroll-margin-top: 24px;
         }
-        .feature h3 { font-size: 24px; line-height: 1.15; margin: 10px 0 12px; }
-        .feature p { color: var(--muted); font-size: 16px; line-height: 1.6; margin: 0 0 14px; }
-        .feature .feature-example {
-          font-family: var(--font-display);
-          font-size: 17px;
-          line-height: 1.45;
-          color: var(--ink);
-          background: var(--soft);
-          border-left: 3px solid var(--accent-2);
-          padding: 12px 16px;
-        }
+        .feature h3 { font-size: 26px; line-height: 1.15; margin: 10px 0 12px; }
+        .feature p { color: var(--muted); font-size: 16px; line-height: 1.6; margin: 0 0 10px; }
         .feature-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; font-weight: 500; }
 
         .hero-start { margin: 0 0 12px; max-width: 480px; }
@@ -848,6 +878,20 @@ export default function HomePage() {
         .google-sample dd strong { display: block; font-family: var(--font-display); font-weight: 500; font-size: 36px; line-height: 1.1; font-variant-numeric: tabular-nums; }
         .google-sample dd span { display: block; font-size: 13px; color: var(--muted); margin-top: 4px; }
         #google-search .hero-actions .muted { font-size: 14px; }
+
+        .also-title { font-size: 24px; margin: 40px 0 0; }
+        .also { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px; margin: 16px 0 0; border-top: 1px solid var(--line); padding-top: 20px; }
+        .also dt { font-family: var(--font-display); font-size: 19px; line-height: 1.2; color: var(--ink); }
+        .also dd { margin: 8px 0 0; color: var(--muted); font-size: 15px; line-height: 1.6; }
+
+        .plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 8px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+        .plan { padding: 28px 32px 28px 0; display: flex; flex-direction: column; align-items: flex-start; }
+        .plan + .plan { border-left: 1px solid var(--line); padding-left: 32px; }
+        .plan-main { border-top: 3px solid var(--accent); margin-top: -1px; }
+        .plan-price { font-family: var(--font-display); font-size: 52px; line-height: 1; font-weight: 500; letter-spacing: -.03em; color: var(--ink); margin: 14px 0 14px; }
+        .plan-price span { font-size: 18px; letter-spacing: 0; color: var(--muted); }
+        .plan p:not(.plan-price) { color: var(--muted); font-size: 16px; line-height: 1.6; margin: 0 0 18px; flex: 1; }
+        .plan .btn-text { display: inline-flex; align-items: center; min-height: 44px; }
 
         .fit { margin-top: 8px; max-width: 860px; }
         .fit-row { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 32px; padding: 22px 0; border-top: 1px solid var(--line); }
@@ -925,15 +969,12 @@ export default function HomePage() {
             padding-top: 32px;
           }
           .hero-headline { font-size: clamp(36px, 8vw, 52px); }
-          .hero-text, .hero-sample, .report-providers { grid-column: 1; grid-row: auto; }
-          .hero-sample { order: 2; padding: 24px; margin-right: 8px; }
+          .hero-text, .hero-shot, .report-providers { grid-column: 1; grid-row: auto; }
+          .hero-shot { order: 2; margin-right: 8px; }
           .hero-text { order: 1; }
           .report-providers { order: 3; display: block; padding: 24px 0; }
           .report-providers > .kicker { max-width: none; }
           .report-providers ul { display: grid; margin-top: 16px; gap: 12px 20px; }
-          .sample-score { gap: 16px; }
-          .sample-question { font-size: 26px; }
-          .sample-ranking { grid-template-columns: 100px 1fr 34px; gap: 8px; }
           .hero-actions { flex-direction: column; align-items: flex-start; }
           .report-providers ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
           .btn-primary { width: 100%; text-align: center; }
@@ -944,12 +985,17 @@ export default function HomePage() {
           .section-headline { font-size: 32px; }
           .steps { grid-template-columns: 1fr; gap: 32px; }
           .home-posts { grid-template-columns: 1fr; gap: 0; }
-          .features { grid-template-columns: 1fr; gap: 0; }
+          .feature { grid-template-columns: 1fr; gap: 20px; padding: 28px 0; }
           .hero-start-row { flex-direction: column; }
           .google-sample dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
           .google-sample dl > div:nth-child(odd) { border-left: 0; padding-left: 0; }
           .google-sample dl > div:nth-child(n+3) { border-top: 1px solid var(--line); padding-top: 16px; }
           .fit-row { grid-template-columns: 1fr; gap: 8px; }
+          .also { grid-template-columns: 1fr; gap: 20px; }
+          .plans { grid-template-columns: 1fr; }
+          .plan { padding: 24px 0; }
+          .plan + .plan { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); }
+          .plan-main { border-top: 3px solid var(--accent); }
         }
       `}</style>
     </>
