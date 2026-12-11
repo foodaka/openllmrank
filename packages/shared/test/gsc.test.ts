@@ -30,6 +30,12 @@ import {
   whatMoved,
   windowEnding,
   type GscSnapshot,
+  checkPages,
+  droppedQueries,
+  extractPageFacts,
+  isPrivateAddress,
+  onPageAdvice,
+  pageCheckTargets,
 } from "../src/gsc";
 
 describe("flag", () => {
@@ -393,5 +399,103 @@ describe("starting a brand from Search Console", () => {
   test("the add-brand flow's OAuth state round-trips", () => {
     const state = { brandId: NEW_BRAND_STATE, userId: "u1", nonce: "n", exp: Math.floor(Date.now() / 1000) + 60 };
     expect(decodeState(encodeState(state, "secret"), "secret")?.brandId).toBe("new");
+  });
+});
+
+describe("lost ranking and live-page checks", () => {
+  const PAGE = "https://www.example.com/step-challenge-app";
+  function snap(): GscSnapshot {
+    const s = fixture();
+    s.siteUrl = "sc-domain:example.com";
+    s.queries.current = [
+      { key: "step challenge app", clicks: 0, impressions: 90, position: 19.1 },
+      { key: "steps calculator", clicks: 4, impressions: 400, position: 12 },
+      { key: "small sample", clicks: 0, impressions: 4, position: 30 },
+    ];
+    s.queries.previous = [
+      { key: "step challenge app", clicks: 2, impressions: 150, position: 9.7 },
+      { key: "steps calculator", clicks: 4, impressions: 380, position: 11.5 },
+      { key: "small sample", clicks: 0, impressions: 60, position: 5 },
+    ];
+    s.pages.current = [
+      { key: PAGE, clicks: 43, impressions: 2188, position: 11.9 },
+      { key: "https://www.example.com/", clicks: 16, impressions: 396, position: 5.8 },
+      { key: "https://www.example.com/calculator", clicks: 12, impressions: 23754, position: 10.3 },
+    ];
+    s.queryPages = [
+      { query: "step challenge app", page: PAGE, clicks: 0, impressions: 90, position: 19.1 },
+      { query: "steps calculator", page: "https://www.example.com/calculator", clicks: 4, impressions: 400, position: 12 },
+    ];
+    return s;
+  }
+  const HTML = `<html><head><title>Step Challenge App for Friends &amp; Groups | Ex</title><script>var h1="<h1>no</h1>"</script></head>
+    <body><nav><a href="/calculator">Calc</a></nav><main><p>Free step challenge app</p>
+    <h1>The step challenge <em>app</em> for groups</h1><p>Create a private step challenge in the app.</p></main></body></html>`;
+
+  test("a query that fell is reported as dropped, not as an opportunity", () => {
+    const rows = droppedQueries(snap(), "Ex");
+    // Steady queries and ones with too few impressions in a window are left out.
+    expect(rows.map((r) => r.query)).toEqual(["step challenge app"]);
+    const insights = computeGscInsights({ snapshot: snap(), brandName: "Ex", trackedQuestions: [] });
+    const d = insights.find((i) => i.kind === "dropped")!;
+    expect(d.title).toBe("“step challenge app” fell from position 9.7 to 19.1 in 28 days, off page one.");
+    expect(d.estimate.value).toBe("−9.4");
+    expect(insights.filter((i) => i.kind === "striking").map((i) => i.title).join(" ")).not.toContain("step challenge app");
+    expect(pageCheckTargets(snap())).toEqual([PAGE, "https://www.example.com/calculator"]);
+  });
+
+  test("extracts title, H1, opening text and links to target pages", () => {
+    const f = extractPageFacts(HTML, PAGE, new Set(["example.com/calculator"]));
+    expect(f.title).toBe("Step Challenge App for Friends & Groups | Ex");
+    expect(f.h1).toEqual(["The step challenge app for groups"]);
+    expect(f.opening).toContain("Free step challenge app");
+    expect(f.opening).toContain("Create a private step challenge");
+    expect(f.links).toEqual([{ to: "example.com/calculator", text: "Calc" }]);
+  });
+
+  test("advice says what is already on the page instead of asking for it", async () => {
+    const s = snap();
+    const hub = (links: string) => `<html><head><title>Home</title></head><body><h1>Home</h1>${links}</body></html>`;
+    const pages: Record<string, string> = {
+      [PAGE]: HTML,
+      "https://www.example.com/": hub(`<a href="/step-challenge-app">Step Challenge App</a>`),
+      "https://www.example.com/calculator": hub(""),
+    };
+    const fetchImpl = (async (url: string) =>
+      pages[url] ? new Response(pages[url], { headers: { "content-type": "text/html" } }) : new Response("", { status: 404 })) as unknown as typeof fetch;
+    s.pageChecks = await checkPages({ snapshot: s, targets: pageCheckTargets(s), fetchImpl, resolve: async () => ["93.184.216.34"], now: new Date("2026-12-11T08:00:00Z") });
+    expect(s.pageChecks!.hubs).toEqual(["example.com/step-challenge-app", "example.com", "example.com/calculator"]);
+
+    const a = onPageAdvice({ page: PAGE, query: "step challenge app", checks: s.pageChecks });
+    expect(a.targeting).toBe("/step-challenge-app already has “step challenge app” in its title, H1 and opening text (checked Dec 11), so rewording those won't move it.");
+    expect(a.links).toContain("Link to /step-challenge-app from /calculator");
+    expect(a.alreadyDone).toBe(false);
+
+    const b = onPageAdvice({ page: "https://www.example.com/calculator", query: "steps calculator", checks: s.pageChecks });
+    expect(b.targeting).toContain("We couldn't find “steps calculator” in the title, H1 or opening text");
+
+    // No stored check: the old reminder, which doesn't claim anything about the page.
+    expect(onPageAdvice({ page: PAGE, query: "step challenge app", checks: null }).targeting).toStartWith("Make sure /step-challenge-app answers");
+  });
+
+  test("never fetches off the property or a private address, and follows redirects only on it", async () => {
+    const s = snap();
+    const calls: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      calls.push(url);
+      if (url === PAGE) return new Response(null, { status: 301, headers: { location: "https://evil.test/x" } });
+      return new Response(HTML, { headers: { "content-type": "text/html" } });
+    }) as unknown as typeof fetch;
+    const off = await checkPages({ snapshot: s, targets: [PAGE, "https://other.test/a"], fetchImpl, resolve: async () => ["93.184.216.34"] });
+    expect(off!.pages["example.com/step-challenge-app"]!.ok).toBe(false);
+    expect(off!.pages["other.test/a"]!.ok).toBe(false);
+    expect(calls.some((c) => c.includes("evil.test") || c.includes("other.test"))).toBe(false);
+
+    calls.length = 0;
+    const internal = await checkPages({ snapshot: s, targets: [PAGE], fetchImpl, resolve: async () => ["10.0.0.5"] });
+    expect(Object.values(internal!.pages).every((p) => !p.ok)).toBe(true);
+    expect(calls).toEqual([]);
+    for (const ip of ["127.0.0.1", "169.254.169.254", "192.168.1.1", "172.20.0.1", "100.64.0.1", "::1", "fd00::1", "::ffff:10.0.0.1"]) expect(isPrivateAddress(ip)).toBe(true);
+    for (const ip of ["93.184.216.34", "2606:4700::1111"]) expect(isPrivateAddress(ip)).toBe(false);
   });
 });

@@ -4,15 +4,17 @@
 //
 // Insight kinds:
 //   striking          a query whose best page sits at position 5-20 with real demand
+//   dropped           a query that ranked clearly higher in the previous window
 //   ai_gap            Google ranks you for a tracked question, AI answers cite a rival
 //   ai_absorbed       a page Google mostly shows inside AI Overviews / AI Mode, rarely clicked
 //   declining         a page that lost clicks while its position held
 //   untracked         question-shaped searches you get impressions for but don't track
 
 import { createHash } from "node:crypto";
+import { normalizePageUrl, type PageChecks } from "./page-check";
 import type { AiRow, GscSnapshot, KeyedRow, QueryPageRow } from "./snapshot";
 
-export type InsightKind = "striking" | "ai_gap" | "ai_absorbed" | "declining" | "untracked";
+export type InsightKind = "striking" | "dropped" | "ai_gap" | "ai_absorbed" | "declining" | "untracked";
 
 export type GscInsight = {
   /** Stable across syncs, so action states (open/shipped/dismissed) stick. */
@@ -46,6 +48,10 @@ export const STRIKING_MIN_IMPRESSIONS = 50;
 const MAX_PER_KIND = 5;
 /** Minimum leader-minus-brand gap, in points, for an ai_gap insight. */
 export const AI_GAP_MIN_POINTS = 15;
+/** A query counts as dropped when it lost at least this many positions between windows. */
+export const DROPPED_MIN_POSITIONS = 3;
+/** Only queries that ranked at least this well before count as dropped. */
+export const DROPPED_MAX_PREV_POSITION = 20;
 
 /**
  * Typical organic click-through rate by position. A rough industry curve,
@@ -166,6 +172,134 @@ export function strikingDistance(snapshot: GscSnapshot, brandName: string): Quer
     .sort((a, b) => b.impressions - a.impressions);
 }
 
+export type DroppedRow = {
+  query: string;
+  /** Best-ranking page for the query now, when Search Console reports one. */
+  page: string | null;
+  cur: KeyedRow;
+  prev: KeyedRow;
+  /** Positions lost; positive. */
+  lost: number;
+};
+
+/**
+ * Queries that ranked clearly better in the previous window. Both windows
+ * need enough impressions for the average position to mean something.
+ */
+export function droppedQueries(snapshot: GscSnapshot, brandName: string): DroppedRow[] {
+  const prevBy = new Map(snapshot.queries.previous.map((r) => [r.key, r]));
+  const pageBy = new Map(bestPagePerQuery(snapshot.queryPages).map((r) => [r.query, r.page]));
+  const out: DroppedRow[] = [];
+  for (const cur of snapshot.queries.current) {
+    const prev = prevBy.get(cur.key);
+    if (!prev || prev.position === null || cur.position === null) continue;
+    if (prev.position > DROPPED_MAX_PREV_POSITION) continue;
+    const lost = cur.position - prev.position;
+    if (lost < DROPPED_MIN_POSITIONS) continue;
+    if (Math.max(cur.impressions, prev.impressions) < STRIKING_MIN_IMPRESSIONS || Math.min(cur.impressions, prev.impressions) < 10) continue;
+    if (isBrandedQuery(cur.key, brandName)) continue;
+    out.push({ query: cur.key, page: pageBy.get(cur.key) ?? null, cur, prev, lost });
+  }
+  return out.sort((a, b) => droppedWeight(b) - droppedWeight(a));
+}
+
+/** Clicks a month the query would get back at its previous position. */
+function droppedWeight(r: DroppedRow): number {
+  const ctr = r.cur.impressions > 0 ? r.cur.clicks / r.cur.impressions : 0;
+  return Math.max(0, Math.max(r.cur.impressions, r.prev.impressions) * (typicalCtr(r.prev.position!) - ctr));
+}
+
+/**
+ * Pages worth fetching during a sync: the ones the striking and dropped
+ * insights are about. Brand-agnostic, so it may include a few pages the
+ * insights later skip as branded.
+ */
+export function pageCheckTargets(snapshot: GscSnapshot): string[] {
+  const pages = [
+    ...droppedQueries(snapshot, "").slice(0, MAX_PER_KIND).map((r) => r.page),
+    ...strikingDistance(snapshot, "").slice(0, MAX_PER_KIND * 2).map((r) => r.page),
+  ].filter((p): p is string => Boolean(p));
+  return [...new Set(pages)];
+}
+
+// ── On-page advice, checked against the live page ──────────────────────────
+
+function covers(text: string, query: string): boolean {
+  const have = tokens(text);
+  const want = tokens(query);
+  if (want.size === 0) return false;
+  for (const t of want) if (!have.has(t)) return false;
+  return true;
+}
+
+function list(items: string[]): string {
+  if (items.length <= 1) return items[0] ?? "";
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+function shortDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+export type OnPageAdvice = {
+  /** Title / H1 / opening-text step. */
+  targeting: string;
+  /** Internal-links step; null when there is nothing useful to say. */
+  links: string | null;
+  /** True when the page was fetched and nothing on it needs changing. */
+  alreadyDone: boolean;
+};
+
+/**
+ * What to say about a page's title, H1, opening text and internal links.
+ * With a stored check it states what is there; without one it stays a
+ * "make sure" reminder, because we haven't looked.
+ */
+export function onPageAdvice(args: { page: string; query: string; checks: PageChecks | null | undefined }): OnPageAdvice {
+  const page = cleanQuery(displayPath(args.page), 100);
+  const query = cleanQuery(args.query);
+  const key = normalizePageUrl(args.page);
+  const facts = args.checks?.pages[key];
+  if (!args.checks || !facts || !facts.ok) {
+    return {
+      targeting: `Make sure ${page} answers “${query}” directly in its title, H1 and first paragraph.`,
+      links: `Link to ${page} from your most-visited pages with anchor text close to the search.`,
+      alreadyDone: false,
+    };
+  }
+  const checked = shortDate(args.checks.checkedAt);
+  const places: [string, boolean][] = [
+    ["title", covers(facts.title, args.query)],
+    ["H1", facts.h1.some((h) => covers(h, args.query))],
+    ["opening text", covers(facts.opening, args.query)],
+  ];
+  const missing = places.filter(([, ok]) => !ok).map(([name]) => name);
+  const present = places.filter(([, ok]) => ok).map(([name]) => name);
+  const targeting =
+    missing.length === 0
+      ? `${page} already has “${query}” in its title, H1 and opening text (checked ${checked}), so rewording those won't move it.`
+      : present.length === 0
+        ? `We couldn't find “${query}” in the title, H1 or opening text of ${page} (checked ${checked}). Add it to all three.`
+        : `${page} has “${query}” in its ${list(present)}, but we couldn't find it in the ${list(missing)} (checked ${checked}). Add it there.`;
+
+  const hubs = args.checks.hubs.filter((h) => h !== key);
+  let links: string | null = null;
+  let linksDone = true;
+  if (hubs.length > 0) {
+    const linking = hubs.filter((h) => args.checks!.pages[h]?.links.some((l) => l.to === key));
+    const notLinking = hubs.filter((h) => !linking.includes(h));
+    const path = (h: string) => cleanQuery(h.slice(h.indexOf("/") === -1 ? h.length : h.indexOf("/")) || "/", 60);
+    if (notLinking.length === 0) {
+      const anchor = args.checks.pages[linking[0]!]?.links.find((l) => l.to === key)?.text;
+      links = `Your ${hubs.length === 1 ? "most-clicked page already links" : `${hubs.length} most-clicked pages already link`} to it${anchor ? `, as “${cleanQuery(anchor, 60)}”` : ""}. More internal links won't be the fix.`;
+    } else {
+      linksDone = false;
+      links = `Link to ${page} from ${list(notLinking.map(path))}: ${notLinking.length === 1 ? "it gets" : "they get"} clicks but ${notLinking.length === 1 ? "doesn't" : "don't"} link to it yet. Use anchor text close to the search.`;
+    }
+  }
+  return { targeting, links, alreadyDone: missing.length === 0 && linksDone };
+}
+
 export type MovedRow = { key: string; kind: "query" | "page"; clicks: number; prevClicks: number; delta: number };
 
 /**
@@ -233,13 +367,47 @@ export function computeGscInsights(args: {
   const { snapshot, brandName, trackedQuestions } = args;
   const out: GscInsight[] = [];
 
-  // 1. Striking distance.
-  for (const r of strikingDistance(snapshot, brandName).slice(0, MAX_PER_KIND)) {
+  const checks = snapshot.pageChecks;
+
+  // 1. Lost ranking: clearly higher in the previous window.
+  const dropped = droppedQueries(snapshot, brandName).slice(0, MAX_PER_KIND);
+  const droppedKeys = new Set(dropped.map((r) => r.query));
+  for (const r of dropped) {
+    const query = cleanQuery(r.query);
+    const page = r.page ? cleanQuery(displayPath(r.page), 100) : null;
+    const advice = r.page ? onPageAdvice({ page: r.page, query: r.query, checks }) : null;
+    const offPageOne = r.prev.position! <= 10 && r.cur.position! > 10;
+    out.push({
+      key: keyFor("dropped", r.query),
+      kind: "dropped",
+      title: `“${query}” fell from position ${pos(r.prev.position)} to ${pos(r.cur.position)} in ${snapshot.window.days} days${offPageOne ? ", off page one" : ""}.`,
+      why: `It averaged position ${pos(r.prev.position)} over the previous ${snapshot.window.days} days (${fmt(r.prev.impressions)} impressions, ${fmt(r.prev.clicks)} clicks) and ${pos(r.cur.position)} now (${fmt(r.cur.impressions)} impressions, ${fmt(r.cur.clicks)} clicks). A fall like this usually follows a change to the page, a stronger page from a competitor, or a Google update, so find the cause before rewriting anything.`,
+      evidence: [
+        `pos. ${pos(r.prev.position)} → ${pos(r.cur.position)}`,
+        `impr. ${fmt(r.prev.impressions)} → ${fmt(r.cur.impressions)}`,
+        ...(page ? [page] : []),
+      ],
+      todo: [
+        page
+          ? `Check what changed on ${page} in the last eight weeks: copy, title, internal links, redirects, load speed.`
+          : `Find which page used to rank for this and check what changed on it in the last eight weeks.`,
+        `Search “${query}” and see which results now sit above you, and what they cover that you don't.`,
+        ...(advice && (checks?.pages[normalizePageUrl(r.page!)]?.ok ?? false) ? [advice.targeting, ...(advice.links ? [advice.links] : [])] : []),
+      ],
+      estimate: { value: `−${r.lost.toFixed(1)}`, label: `positions vs previous ${snapshot.window.days} days` },
+      weight: droppedWeight(r),
+      urls: r.page ? [r.page] : [],
+    });
+  }
+
+  // 2. Striking distance (queries already reported as dropped are left out).
+  for (const r of strikingDistance(snapshot, brandName).filter((r) => !droppedKeys.has(r.query)).slice(0, MAX_PER_KIND)) {
     const ctr = r.impressions > 0 ? r.clicks / r.impressions : 0;
     const target = r.position! > 10 ? 8 : 3;
     const gain = Math.max(0, r.impressions * (typicalCtr(target) - ctr));
     const page = cleanQuery(displayPath(r.page), 100);
     const query = cleanQuery(r.query);
+    const advice = onPageAdvice({ page: r.page, query: r.query, checks });
     out.push({
       key: keyFor("striking", r.query),
       kind: "striking",
@@ -251,9 +419,11 @@ export function computeGscInsights(args: {
         : `Most clicks go to the top three results. ${page} already ranks on page one for this, so small improvements pay off.`,
       evidence: [`pos. ${pos(r.position)}`, `${fmt(r.impressions)} impr.`, `CTR ${pct(ctr, 1)}`, page],
       todo: [
-        `Make sure ${page} answers “${query}” directly in its title, H1 and first paragraph.`,
-        `Link to ${page} from your most-visited pages with anchor text close to the search.`,
-        `Add a short FAQ or comparison table: Google and AI answers both lift structured facts.`,
+        advice.targeting,
+        ...(advice.links ? [advice.links] : []),
+        advice.alreadyDone
+          ? `Search “${query}” and compare ${page} with the results above it: what they cover that it doesn't, and who links to them.`
+          : `Add a short FAQ or comparison table: Google and AI answers both lift structured facts.`,
       ],
       estimate: { value: `+${fmt(gain)}`, label: "clicks / 28 days (estimate)" },
       weight: gain,
@@ -261,7 +431,7 @@ export function computeGscInsights(args: {
     });
   }
 
-  // 2. Google ranks you, AI answers cite someone else.
+  // 3. Google ranks you, AI answers cite someone else.
   const gaps: GscInsight[] = [];
   for (const q of trackedQuestions) {
     if (q.brandRate === null || !q.leader || q.leader.rate <= q.brandRate) continue;
@@ -293,7 +463,7 @@ export function computeGscInsights(args: {
   }
   out.push(...gaps.sort((a, b) => b.weight - a.weight).slice(0, MAX_PER_KIND));
 
-  // 3. Shown inside Google's AI answers, rarely clicked.
+  // 4. Shown inside Google's AI answers, rarely clicked.
   const pageCtr = new Map(snapshot.pages.current.map((p) => [p.key, p.impressions > 0 ? p.clicks / p.impressions : 0]));
   const absorbed = aiPageRows(snapshot)
     .filter((r) => r.impressions >= 100 && r.share >= 0.4)
@@ -319,7 +489,7 @@ export function computeGscInsights(args: {
     });
   }
 
-  // 4. Losing ground: clicks down, position held.
+  // 5. Losing ground: clicks down, position held.
   const prevPages = new Map(snapshot.pages.previous.map((p) => [p.key, p]));
   const aiNow = new Map((snapshot.aiPages?.current ?? []).map((p) => [p.key, p.impressions]));
   const aiBefore = new Map((snapshot.aiPages?.previous ?? []).map((p) => [p.key, p.impressions]));
@@ -362,7 +532,7 @@ export function computeGscInsights(args: {
     });
   }
 
-  // 5. Question-shaped searches you don't track.
+  // 6. Question-shaped searches you don't track.
   const trackedTexts = trackedQuestions.map((q) => q.text);
   const emergingSet = new Set(snapshot.emerging.map((e) => e.query));
   const untracked = snapshot.queries.current

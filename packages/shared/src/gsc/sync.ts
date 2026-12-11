@@ -10,7 +10,9 @@
 
 import { GscClient, GscError } from "./client";
 import { decryptToken } from "./crypto";
+import { pageCheckTargets } from "./insights";
 import { refreshAccessToken } from "./oauth";
+import { checkPages, type PageChecks } from "./page-check";
 import { fetchGscSnapshot, type GscSnapshot } from "./snapshot";
 
 export type GscConnectionRow = {
@@ -76,6 +78,11 @@ export async function syncGscConnection(args: {
   clientId: string;
   clientSecret: string;
   fetchImpl?: typeof fetch;
+  /**
+   * Fetches the live pages the insights are about. Defaults to checkPages();
+   * pass null to skip (tests that fake the Google API).
+   */
+  pageChecker?: ((snapshot: GscSnapshot, targets: string[]) => Promise<PageChecks | null>) | null;
   now?: Date;
 }): Promise<SyncResult> {
   const { conn, store } = args;
@@ -96,6 +103,16 @@ export async function syncGscConnection(args: {
 
   try {
     const snapshot = await fetchGscSnapshot({ client, siteUrl: conn.site_url, now: args.now });
+    // Best effort: the Search Console data is worth storing even when the
+    // customer's site can't be fetched.
+    const checker = args.pageChecker === undefined ? (s: GscSnapshot, targets: string[]) => checkPages({ snapshot: s, targets }) : args.pageChecker;
+    if (checker) {
+      try {
+        snapshot.pageChecks = await checker(snapshot, pageCheckTargets(snapshot));
+      } catch (e) {
+        snapshot.warnings.push(`page checks: ${(e as Error).message}`);
+      }
+    }
     await store.saveSnapshot({ conn, snapshot });
     await store.updateConnection(conn, {
       status: "active",

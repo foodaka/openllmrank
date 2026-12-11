@@ -6,6 +6,7 @@
 // one shape. Rows are capped before storage (biggest by impressions), but
 // fetched with a large row limit first so low-click rows are not lost.
 
+import type { PageChecks } from "./page-check";
 import { GscClient, GscError, GSC_MAX_ROW_LIMIT, type GscRow } from "./client";
 import {
   GSC_GENERATIVE_AI_START,
@@ -60,6 +61,12 @@ export type GscSnapshot = {
   emerging: { query: string; clicks: number; impressions: number }[];
   /** Non-fatal problems (e.g. a part Google would not serve). */
   warnings: string[];
+  /**
+   * Live-page facts for the pages the insights are about, fetched after the
+   * Search Console data. Absent on snapshots stored before this existed and
+   * when the check was skipped or failed.
+   */
+  pageChecks?: PageChecks | null;
 };
 
 function metricOf(rows: { clicks: number; impressions: number; position?: number | null }[]): Metric {
