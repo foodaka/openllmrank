@@ -38,6 +38,7 @@ import {
   extractPageContent,
   isRoundupTitle,
   rankingAdvice,
+  serpMarket,
   resolveHiddenUrl,
   resultKind,
   droppedQueries,
@@ -565,7 +566,7 @@ describe("comparison with the pages ranking above", () => {
     // "1. Pacer for Teams" is a list entry, not a topic, so only one page counts for it.
     expect(c.missingTopics).toEqual([{ heading: "Pricing compared", pages: 2 }]);
     const a = rankingAdvice({ page: OWN, comparison: c })!;
-    expect(a.evidence).toEqual(["above you: a.test, b.test and c.test"]);
+    expect(a.evidence).toEqual(["above you (USA results): a.test, b.test and c.test"]);
     expect(a.todo[0]).toStartWith("2 of the 7 results above you are roundups: “10 Best Step Challenge Apps” (a.test) and “Top Step Challenge Apps for Teams” (b.test).");
     expect(a.todo[0]).toEndWith("We read a.test and b.test and they don't mention you: ask them to add you first.");
     expect(c.above.map((p) => p.mentionsYou)).toEqual([false, false, false, null, null, null, null]);
@@ -644,6 +645,34 @@ describe("comparison with the pages ranking above", () => {
     }))!;
     expect(c.above[0]).toMatchObject({ url: "https://hidden.test/blog/master-your-step-challenge/", ok: true, kind: "roundup" });
     expect(c.above[1]).toMatchObject({ ok: false, kind: "roundup" });
+  });
+
+  test("results are looked up for the site's main country, and a change of country is not reused", async () => {
+    expect(serpMarket("deu")).toEqual({ location: 2276, language: "de", country: "deu" });
+    expect(serpMarket("xyz").country).toBe("usa");
+    const seen: (string | null | undefined)[] = [];
+    const counting = async (_q: string, opts?: { country?: string | null }) => {
+      seen.push(opts?.country);
+      return serp();
+    };
+    const first = await compareQueries({ items: [{ query: "q", page: OWN }], siteUrl: "sc-domain:example.com", serp: counting, country: "gbr", fetchImpl, resolve });
+    expect(first.comparisons.q!.country).toBe("gbr");
+    await compareQueries({ items: [{ query: "q", page: OWN }], siteUrl: "sc-domain:example.com", serp: counting, country: "usa", previous: first.comparisons, fetchImpl, resolve });
+    expect(seen).toEqual(["gbr", "usa"]);
+  });
+
+  test("AI-gap and declining advice state what the ranking page has", () => {
+    const s = fixture();
+    const targets = pageCheckTargets(s);
+    expect(targets).toContain(`${SITE}/blog/not-indexed`); // the declining page
+    const facts = (hasTable: boolean, hasFaq: boolean) => ({ url: "", ok: true, status: 200, title: "", h1: [], opening: "", links: [], words: 900, hasTable, hasFaq });
+    s.queryPages.push({ query: "open source ai visibility tracker", page: `${SITE}/tracker`, clicks: 96, impressions: 1940, position: 2.4 });
+    s.pageChecks = { checkedAt: "2026-12-11T00:00:00Z", hubs: [], pages: { "openllmrank.io/tracker": facts(false, true), "openllmrank.io/blog/not-indexed": facts(false, false) } };
+    const run = () => computeGscInsights({ snapshot: s, brandName: "OpenLLMRank", trackedQuestions: [{ text: "What is the best open source AI visibility tracker?", brandRate: 0.18, leader: { name: "Profound", rate: 0.7 } }] });
+    expect(run().find((i) => i.kind === "ai_gap")!.todo[1]).toBe("/tracker, the page that ranks, has no comparison table (checked Dec 11). Add one with a one-line answer above it: grounded models quote structured facts.");
+    expect(run().find((i) => i.kind === "declining")!.todo[1]).toStartWith("/blog/not-indexed has no FAQ or table (checked Dec 11).");
+    s.pageChecks.pages["openllmrank.io/tracker"] = facts(true, true);
+    expect(run().find((i) => i.kind === "ai_gap")!.todo[1]).toStartWith("/tracker, the page that ranks, already has a comparison table");
   });
 
   test("the search-results provider is off without credentials and parses organic rows", async () => {

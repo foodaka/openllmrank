@@ -227,9 +227,36 @@ function droppedWeight(r: DroppedRow): number {
 export function pageCheckTargets(snapshot: GscSnapshot): string[] {
   const pages = [
     ...droppedQueries(snapshot, "").slice(0, MAX_PER_KIND).map((r) => r.page),
-    ...strikingDistance(snapshot, "").slice(0, MAX_PER_KIND * 2).map((r) => r.page),
+    ...strikingDistance(snapshot, "").slice(0, MAX_PER_KIND).map((r) => r.page),
+    ...decliningPages(snapshot).map((d) => d.cur.key),
+    // The AI-gap insight is about page-one rankings; which ones depends on
+    // the tracked questions, so take the biggest.
+    ...bestPagePerQuery(snapshot.queryPages)
+      .filter((r) => r.position !== null && r.position <= 10)
+      .sort((a, b) => b.impressions - a.impressions)
+      .slice(0, MAX_PER_KIND)
+      .map((r) => r.page),
   ].filter((p): p is string => Boolean(p));
   return [...new Set(pages)];
+}
+
+/** Pages that lost at least 30% of their clicks while their position held. */
+export function decliningPages(snapshot: GscSnapshot): { cur: KeyedRow; prev: KeyedRow }[] {
+  const prevPages = new Map(snapshot.pages.previous.map((p) => [p.key, p]));
+  return snapshot.pages.current
+    .map((p) => ({ cur: p, prev: prevPages.get(p.key) }))
+    .filter((x): x is { cur: KeyedRow; prev: KeyedRow } =>
+      Boolean(
+        x.prev &&
+        x.prev.clicks >= 20 &&
+        x.cur.clicks <= x.prev.clicks * 0.7 &&
+        x.cur.position !== null &&
+        x.prev.position !== null &&
+        x.cur.position - x.prev.position <= 1.5,
+      ),
+    )
+    .sort((a, b) => (b.prev.clicks - b.cur.clicks) - (a.prev.clicks - a.cur.clicks))
+    .slice(0, MAX_PER_KIND);
 }
 
 /** The searches worth a ranking comparison: dropped first, then the biggest in striking distance. */
@@ -321,7 +348,7 @@ export function rankingAdvice(args: { page: string; comparison: RankComparison |
     }
   }
   if (todo.length === 0) return null;
-  return { todo, evidence: [`above you: ${named(c.above)}`] };
+  return { todo, evidence: [`above you${c.country ? ` (${c.country.toUpperCase()} results)` : ""}: ${named(c.above)}`] };
 }
 
 // ── On-page advice, checked against the live page ──────────────────────────
@@ -548,6 +575,7 @@ export function computeGscInsights(args: {
 
   // 3. Google ranks you, AI answers cite someone else.
   const gaps: GscInsight[] = [];
+  const bestPages = new Map(bestPagePerQuery(snapshot.queryPages).map((r) => [r.query, r.page]));
   for (const q of trackedQuestions) {
     if (q.brandRate === null || !q.leader || q.leader.rate <= q.brandRate) continue;
     if (q.brandRate >= 0.3) continue;
@@ -556,6 +584,15 @@ export function computeGscInsights(args: {
     const m = matchQuery(q.text, snapshot.queries.current);
     if (!m || m.row.position === null || m.row.position > 10) continue;
     const gapPts = Math.round((q.leader.rate - q.brandRate) * 100);
+    // The page that ranks, checked for the structure grounded models quote.
+    const rankingPage = bestPages.get(m.row.key);
+    const rankingFacts = rankingPage ? checks?.pages[normalizePageUrl(rankingPage)] : undefined;
+    const structureStep =
+      rankingPage && rankingFacts?.ok && rankingFacts.hasTable !== undefined
+        ? rankingFacts.hasTable
+          ? `${cap(pageName(rankingPage))}, the page that ranks, already has a comparison table, so the page isn't what's missing. Put the effort into the pages AI cites.`
+          : `${cap(pageName(rankingPage))}, the page that ranks, has no comparison table (checked ${shortDate(checks!.checkedAt)}). Add one with a one-line answer above it: grounded models quote structured facts.`
+        : `Add a comparison table and a one-line answer to your ranking page. Grounded models quote structured facts.`;
     gaps.push({
       key: keyFor("ai-gap", q.text),
       kind: "ai_gap",
@@ -569,7 +606,7 @@ export function computeGscInsights(args: {
       ],
       todo: [
         `Open this question in the Sources tab and pitch the pages AI answers cite most.`,
-        `Add a comparison table and a one-line answer to your ranking page. Grounded models quote structured facts.`,
+        structureStep,
       ],
       estimate: { value: `${gapPts} pts`, label: "AI citation gap" },
       weight: gapPts * 4,
@@ -605,26 +642,15 @@ export function computeGscInsights(args: {
   }
 
   // 5. Losing ground: clicks down, position held.
-  const prevPages = new Map(snapshot.pages.previous.map((p) => [p.key, p]));
   const aiNow = new Map((snapshot.aiPages?.current ?? []).map((p) => [p.key, p.impressions]));
   const aiBefore = new Map((snapshot.aiPages?.previous ?? []).map((p) => [p.key, p.impressions]));
-  const declining = snapshot.pages.current
-    .map((p) => ({ cur: p, prev: prevPages.get(p.key) }))
-    .filter(({ cur, prev }) =>
-      prev &&
-      prev.clicks >= 20 &&
-      cur.clicks <= prev.clicks * 0.7 &&
-      cur.position !== null &&
-      prev.position !== null &&
-      cur.position - prev.position <= 1.5,
-    )
-    .sort((a, b) => (b.prev!.clicks - b.cur.clicks) - (a.prev!.clicks - a.cur.clicks))
-    .slice(0, MAX_PER_KIND);
+  const declining = decliningPages(snapshot);
   for (const { cur, prev } of declining) {
     const page = cleanQuery(displayPath(cur.key), 100);
     const lost = prev!.clicks - cur.clicks;
     const aiDelta = (aiNow.get(cur.key) ?? 0) - (aiBefore.get(cur.key) ?? 0);
     const aiRose = snapshot.aiPages !== null && aiDelta >= 100;
+    const decliningFacts = checks?.pages[normalizePageUrl(cur.key)];
     out.push({
       key: keyFor("declining", cur.key),
       kind: "declining",
@@ -639,7 +665,9 @@ export function computeGscInsights(args: {
       ],
       todo: [
         `Track the page's main search as a question to see who the AI answer cites.`,
-        `Refresh the page with something a summary can't hold: current screenshots, data, a worked example.`,
+        decliningFacts?.ok && decliningFacts.hasFaq === false && decliningFacts.hasTable === false
+          ? `${cap(page)} has no FAQ or table (checked ${shortDate(checks!.checkedAt)}). Add the structured facts a summary lifts, and something it can't hold: current screenshots, data, a worked example.`
+          : `Refresh the page with something a summary can't hold: current screenshots, data, a worked example.`,
       ],
       estimate: { value: `−${fmt(lost)}`, label: "clicks vs previous 28 days" },
       weight: lost,

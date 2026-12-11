@@ -51,7 +51,7 @@ export type PageChecks = {
   hubs: string[];
 };
 
-export const PAGE_CHECK_MAX_TARGETS = 10;
+export const PAGE_CHECK_MAX_TARGETS = 14;
 export const PAGE_CHECK_HUBS = 5;
 const TIMEOUT_MS = 8_000;
 const MAX_BYTES = 1_500_000;

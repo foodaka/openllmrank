@@ -74,6 +74,12 @@ export type GscSnapshot = {
    * search-results provider is configured.
    */
   rankComparisons?: RankComparisons | null;
+  /**
+   * The country with the most impressions in the current window, as Search
+   * Console's lowercase ISO-3 code ("usa"). The ranking comparison looks up
+   * Google's results for this country.
+   */
+  topCountry?: string | null;
 };
 
 function metricOf(rows: { clicks: number; impressions: number; position?: number | null }[]): Metric {
@@ -232,9 +238,14 @@ export async function fetchGscSnapshot(args: {
     emergingCandidates = confirmed;
   }
 
+  const countries = await optional("top country", warnings, () =>
+    client.query(siteUrl, { ...web, ...dates(current), dimensions: ["country"], rowLimit: 25 }));
+  const topCountry = [...(countries ?? [])].sort((a, b) => b.impressions - a.impressions)[0]?.keys[0]?.toLowerCase() ?? null;
+
   return {
     version: SNAPSHOT_VERSION,
     siteUrl,
+    topCountry,
     fetchedAt: now.toISOString(),
     window: { current, previous, days: SNAPSHOT_WINDOW_DAYS },
     daily,

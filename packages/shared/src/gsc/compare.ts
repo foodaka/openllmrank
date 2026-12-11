@@ -35,8 +35,38 @@ export type SerpResult = {
 };
 
 export type ResultKind = "roundup" | "store" | "community" | "page";
-/** Returns the organic results for a search, best first. */
-export type SerpProvider = (query: string) => Promise<SerpResult[]>;
+/** Returns the organic results for a search, best first. country is Search Console's ISO-3 code. */
+export type SerpProvider = (query: string, opts?: { country?: string | null }) => Promise<SerpResult[]>;
+
+/**
+ * DataForSEO location code and language for the countries we look results
+ * up in. Anything else falls back to the United States in English.
+ */
+export const SERP_MARKETS: Record<string, { location: number; language: string }> = {
+  usa: { location: 2840, language: "en" },
+  gbr: { location: 2826, language: "en" },
+  can: { location: 2124, language: "en" },
+  aus: { location: 2036, language: "en" },
+  irl: { location: 2372, language: "en" },
+  nzl: { location: 2554, language: "en" },
+  ind: { location: 2356, language: "en" },
+  sgp: { location: 2702, language: "en" },
+  zaf: { location: 2710, language: "en" },
+  deu: { location: 2276, language: "de" },
+  aut: { location: 2040, language: "de" },
+  fra: { location: 2250, language: "fr" },
+  esp: { location: 2724, language: "es" },
+  mex: { location: 2484, language: "es" },
+  ita: { location: 2380, language: "it" },
+  nld: { location: 2528, language: "nl" },
+  bra: { location: 2076, language: "pt" },
+  swe: { location: 2752, language: "sv" },
+};
+
+export function serpMarket(country: string | null | undefined): { location: number; language: string; country: string } {
+  const key = (country ?? "").toLowerCase();
+  return SERP_MARKETS[key] ? { ...SERP_MARKETS[key]!, country: key } : { ...SERP_MARKETS.usa!, country: "usa" };
+}
 
 export type RankedPage = {
   url: string;
@@ -59,6 +89,8 @@ export type RankedPage = {
 export type RankComparison = {
   query: string;
   checkedAt: string;
+  /** Country the results are for (ISO-3). Absent on comparisons stored before this existed: United States. */
+  country?: string;
   /** Where the customer's site appeared in the fetched results; null when it didn't. */
   ownPosition: number | null;
   own: { url: string; ok: boolean; words: number; hasTable: boolean; hasFaq: boolean };
@@ -98,7 +130,7 @@ const COMMUNITY = ["facebook.com", "reddit.com", "quora.com", "youtube.com", "x.
 
 const SITEMAP_CHILDREN = 6;
 /** Minimum overlap between a URL's last path segment and the result's title to try that URL. */
-const TITLE_MATCH_MIN = 0.45;
+const TITLE_MATCH_MIN = 0.35;
 
 /** Share of the search result's title words found in the page's own title. */
 function titleCoverage(resultTitle: string, pageTitle: string): number {
@@ -162,9 +194,9 @@ export async function resolveHiddenUrl(args: {
     .map(([key, url]) => ({ url, score: similarity((new URL(key).pathname.split("/").filter(Boolean).pop() ?? "").replace(/[-_]/g, " "), title) }))
     .filter((c) => c.score >= TITLE_MATCH_MIN)
     .sort((x, y) => y.score - x.score)
-    .slice(0, 2);
+    .slice(0, 3);
   for (const c of scored) if (!out.includes(c.url)) out.push(c.url);
-  return out.slice(0, 2);
+  return out.slice(0, 3);
 }
 
 /**
@@ -258,13 +290,14 @@ export async function compareWithRanking(args: {
   ownUrl: string;
   siteUrl: string;
   serp: SerpProvider;
+  country?: string | null;
   fetchImpl?: typeof fetch;
   resolve?: HostResolver;
   now?: Date;
 }): Promise<RankComparison | null> {
   const host = propertyHost(args.siteUrl);
   if (!host) return null;
-  const results = (await args.serp(args.query)).filter((r) => r.url && r.domain).sort((a, b) => a.position - b.position);
+  const results = (await args.serp(args.query, { country: args.country })).filter((r) => r.url && r.domain).sort((a, b) => a.position - b.position);
   const ownIdx = results.findIndex((r) => onHost(r.domain, host));
   const pool = (ownIdx === -1 ? results : results.slice(0, ownIdx)).filter((r) => !onHost(r.domain, host));
   // One page per site: a site with two results would otherwise count twice.
@@ -313,6 +346,7 @@ export async function compareWithRanking(args: {
   return {
     query: args.query,
     checkedAt: (args.now ?? new Date()).toISOString(),
+    country: serpMarket(args.country).country,
     ownPosition: ownIdx === -1 ? null : results[ownIdx]!.position,
     own: {
       url: args.ownUrl,
@@ -347,6 +381,7 @@ export async function compareQueries(args: {
   siteUrl: string;
   serp: SerpProvider;
   previous?: RankComparisons | null;
+  country?: string | null;
   fetchImpl?: typeof fetch;
   resolve?: HostResolver;
   now?: Date;
@@ -356,12 +391,12 @@ export async function compareQueries(args: {
   const warnings: string[] = [];
   for (const item of args.items.slice(0, COMPARE_MAX_QUERIES)) {
     const old = args.previous?.[item.query];
-    if (old && old.own.url === item.page && now.getTime() - new Date(old.checkedAt).getTime() < COMPARE_REUSE_MS) {
+    if (old && old.own.url === item.page && (old.country ?? "usa") === serpMarket(args.country).country && now.getTime() - new Date(old.checkedAt).getTime() < COMPARE_REUSE_MS) {
       comparisons[item.query] = old;
       continue;
     }
     try {
-      const c = await compareWithRanking({ ...item, ownUrl: item.page, siteUrl: args.siteUrl, serp: args.serp, fetchImpl: args.fetchImpl, resolve: args.resolve, now });
+      const c = await compareWithRanking({ ...item, ownUrl: item.page, siteUrl: args.siteUrl, serp: args.serp, country: args.country, fetchImpl: args.fetchImpl, resolve: args.resolve, now });
       if (c) comparisons[item.query] = c;
     } catch (e) {
       warnings.push(`ranking comparison: ${(e as Error).message}`.slice(0, 200));
@@ -411,12 +446,12 @@ export function dataforseoSerpProvider(
     ? Buffer.from(`${env.DATAFORSEO_LOGIN}:${env.DATAFORSEO_PASSWORD}`).toString("base64")
     : null);
   if (!key) return null;
-  const locationCode = Number(env.GSC_COMPARE_LOCATION_CODE) || 2840; // United States
-  return async (query) => {
+  return async (query, opts) => {
+    const market = serpMarket(opts?.country);
     const res = await fetchImpl("https://api.dataforseo.com/v3/serp/google/organic/live/regular", {
       method: "POST",
       headers: { Authorization: `Basic ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify([{ keyword: query.slice(0, 200), location_code: locationCode, language_code: "en", depth: 20 }]),
+      body: JSON.stringify([{ keyword: query.slice(0, 200), location_code: market.location, language_code: market.language, depth: 20 }]),
       signal: AbortSignal.timeout(60_000),
     });
     if (!res.ok) throw new Error(`search results provider returned HTTP ${res.status}`);

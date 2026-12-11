@@ -126,7 +126,7 @@ export async function syncGscConnection(args: {
     if (serp && toCompare.length > 0) {
       try {
         const previous = (await store.loadRankComparisons?.(conn)) ?? null;
-        const r = await compareQueries({ items: toCompare, siteUrl: snapshot.siteUrl, serp, previous, now: args.now });
+        const r = await compareQueries({ items: toCompare, siteUrl: snapshot.siteUrl, serp, previous, country: snapshot.topCountry, now: args.now });
         snapshot.rankComparisons = r.comparisons;
         snapshot.warnings.push(...r.warnings);
       } catch (e) {
