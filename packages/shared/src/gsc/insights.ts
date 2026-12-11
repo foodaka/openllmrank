@@ -116,6 +116,15 @@ export function displayPath(url: string): string {
   }
 }
 
+/** How to name a page in a sentence: its path, or "your homepage". */
+function pageName(url: string): string {
+  const path = cleanQuery(displayPath(url), 100);
+  return path === "/" ? "your homepage" : path;
+}
+function cap(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 function fmt(n: number): string {
   return Math.round(n).toLocaleString("en-US");
 }
@@ -256,7 +265,8 @@ export type RankingAdvice = { todo: string[]; evidence: string[] };
 export function rankingAdvice(args: { page: string; comparison: RankComparison | null | undefined }): RankingAdvice | null {
   const c = args.comparison;
   if (!c || c.above.length === 0) return null;
-  const page = cleanQuery(displayPath(args.page), 100);
+  const page = pageName(args.page);
+  const Page = cap(page);
   const n = c.above.length;
   const read = c.above.filter((p) => p.ok);
   const todo: string[] = [];
@@ -271,9 +281,16 @@ export function rankingAdvice(args: { page: string; comparison: RankComparison |
   const roundups = c.above.filter((p) => p.kind === "roundup");
   if (roundups.length >= 2) {
     const examples = roundups.slice(0, 3).map((p) => `“${cleanQuery(p.title, 60)}” (${p.domain})`);
-    todo.push(
-      `${roundups.length} of the ${n} results above you are roundups: ${list(examples)}. One product's page rarely outranks these, and AI answers cite them too. Ask each to add you, or publish your own comparison.`,
-    );
+    // Where a roundup could be read, say whether it already lists the customer.
+    const listed = roundups.filter((p) => p.mentionsYou === true);
+    const notListed = roundups.filter((p) => p.mentionsYou === false);
+    const ask =
+      notListed.length > 0
+        ? `${listed.length > 0 ? `You're already in ${named(listed)}. ` : ""}We read ${named(notListed, 4)} and ${notListed.length === 1 ? "it doesn't" : "they don't"} mention you: ask ${notListed.length === 1 ? "it" : "them"} to add you first.`
+        : listed.length > 0
+          ? `You're already in ${named(listed)}; ask the others to add you, or publish your own comparison.`
+          : `Ask each to add you, or publish your own comparison.`;
+    todo.push(`${roundups.length} of the ${n} results above you are roundups: ${list(examples)}. One product's page rarely outranks these, and AI answers cite them too. ${ask}`);
   }
   const community = c.above.filter((p) => p.kind === "community");
   if (community.length > 0) {
@@ -282,14 +299,14 @@ export function rankingAdvice(args: { page: string; comparison: RankComparison |
   if (c.own.ok && read.length >= 1) {
     // "3 of the 4 pages above you have", or the one page by name.
     const who = (k: number, has: string) =>
-      read.length === 1 ? `${read[0]!.domain}, which ranks above you, has ${has}` : `${k} of the ${read.length} pages we read above you have ${has}`;
+      read.length === 1 ? `${read[0]!.domain}, which ranks above you, has ${has}` : `${k} of the ${read.length} pages we read above you ${k === 1 ? "has" : "have"} ${has}`;
     if (read.length >= 2 && c.missingTopics.length > 0) {
       const topics = c.missingTopics.slice(0, 4).map((t) => `“${t.heading}” (${t.pages} of ${read.length})`);
       todo.push(`Pages above you have sections ${page} doesn't: ${list(topics)}. Decide which belong on your page and add them.`);
     }
     const typical = median(read.map((p) => p.words));
     if (typical >= 300 && c.own.words < typical * 0.6) {
-      todo.push(`${page} has about ${fmt(roundTo(c.own.words, 50))} words; ${read.length === 1 ? `${read[0]!.domain}, which ranks above you, has` : "the pages we read above it have"} about ${fmt(roundTo(typical, 50))}. Add depth where they go further.`);
+      todo.push(`${Page} has about ${fmt(roundTo(c.own.words, 50))} words; ${read.length === 1 ? `${read[0]!.domain}, which ranks above you, has` : "the pages we read above it have"} about ${fmt(roundTo(typical, 50))}. Add depth where they go further.`);
     }
     const tables = read.filter((p) => p.hasTable).length;
     if (!c.own.hasTable && tables * 2 >= read.length) {
@@ -341,7 +358,8 @@ export type OnPageAdvice = {
  * "make sure" reminder, because we haven't looked.
  */
 export function onPageAdvice(args: { page: string; query: string; checks: PageChecks | null | undefined }): OnPageAdvice {
-  const page = cleanQuery(displayPath(args.page), 100);
+  const page = pageName(args.page);
+  const Page = cap(page);
   const query = cleanQuery(args.query);
   const key = normalizePageUrl(args.page);
   const facts = args.checks?.pages[key];
@@ -362,10 +380,10 @@ export function onPageAdvice(args: { page: string; query: string; checks: PageCh
   const present = places.filter(([, ok]) => ok).map(([name]) => name);
   const targeting =
     missing.length === 0
-      ? `${page} already has “${query}” in its title, H1 and opening text (checked ${checked}), so rewording those won't move it.`
+      ? `${Page} already has “${query}” in its title, H1 and opening text (checked ${checked}), so rewording those won't move it.`
       : present.length === 0
         ? `We couldn't find “${query}” in the title, H1 or opening text of ${page} (checked ${checked}). Add it to all three.`
-        : `${page} has “${query}” in its ${list(present)}, but we couldn't find it in the ${list(missing)} (checked ${checked}). Add it there.`;
+        : `${Page} has “${query}” in its ${list(present)}, but we couldn't find it in the ${list(missing)} (checked ${checked}). Add it there.`;
 
   const hubs = args.checks.hubs.filter((h) => h !== key);
   let links: string | null = null;
@@ -495,7 +513,7 @@ export function computeGscInsights(args: {
     const ctr = r.impressions > 0 ? r.clicks / r.impressions : 0;
     const target = r.position! > 10 ? 8 : 3;
     const gain = Math.max(0, r.impressions * (typicalCtr(target) - ctr));
-    const page = cleanQuery(displayPath(r.page), 100);
+    const page = pageName(r.page);
     const query = cleanQuery(r.query);
     const advice = onPageAdvice({ page: r.page, query: r.query, checks });
     const ranking = rankingAdvice({ page: r.page, comparison: snapshot.rankComparisons?.[r.query] });
@@ -509,7 +527,7 @@ export function computeGscInsights(args: {
           ? advice.alreadyDone
             ? [`Search “${query}” and compare ${page} with the results above it: what they cover that it doesn't, and who links to them.`]
             : []
-          : [`${page} has no ${list([...(facts.hasFaq ? [] : ["FAQ"]), ...(facts.hasTable ? [] : ["comparison table"])])}. Add one: Google and AI answers both lift structured facts.`]
+          : [`${cap(page)} has no ${[...(facts.hasFaq ? [] : ["FAQ"]), ...(facts.hasTable ? [] : ["comparison table"])].join(" or ")}. Add one: Google and AI answers both lift structured facts.`]
         : [`Add a short FAQ or comparison table: Google and AI answers both lift structured facts.`];
     out.push({
       key: keyFor("striking", r.query),
@@ -519,8 +537,8 @@ export function computeGscInsights(args: {
         : `“${query}” ranks ${pos(r.position)}. A few places higher means far more clicks.`,
       why: r.position! > 10
         ? `Moving from page two to page one usually multiplies clicks several times. Gemini grounds its answers on Google results, so a better Google rank tends to help there too.`
-        : `Most clicks go to the top three results. ${page} already ranks on page one for this, so small improvements pay off.`,
-      evidence: [`pos. ${pos(r.position)}`, `${fmt(r.impressions)} impr.`, `CTR ${pct(ctr, 1)}`, page, ...(ranking?.evidence ?? [])],
+        : `Most clicks go to the top three results. ${cap(page)} already ranks on page one for this, so small improvements pay off.`,
+      evidence: [`pos. ${pos(r.position)}`, `${fmt(r.impressions)} impr.`, `CTR ${pct(ctr, 1)}`, cleanQuery(displayPath(r.page), 100), ...(ranking?.evidence ?? [])],
       todo: [advice.targeting, ...(advice.links ? [advice.links] : []), ...structure],
       estimate: { value: `+${fmt(gain)}`, label: "clicks / 28 days (estimate)" },
       weight: gain,

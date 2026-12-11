@@ -210,7 +210,14 @@ export function extractPageContent(html: string): PageContent {
     headings,
     // A real table has several rows; layout tables with one or two don't count.
     hasTable: [...content.matchAll(/<table\b[\s\S]*?<\/table>/gi)].some((t) => (t[0].match(/<tr\b/gi) ?? []).length >= 3),
-    hasFaq: faqSchema || questions >= 3 || headings.some((h) => /\b(faqs?|frequently asked)\b/i.test(h)),
+    hasFaq:
+      faqSchema ||
+      questions >= 3 ||
+      headings.some((h) => /\b(faqs?|frequently asked)\b/i.test(h)) ||
+      /\bid\s*=\s*["']faqs?["']/i.test(content) ||
+      // Accordions: several <details> whose summary is a question.
+      [...content.matchAll(/<summary\b[^>]*>([\s\S]*?)<\/summary>/gi)].filter((m) => text(m[1] ?? "", 200).endsWith("?")).length >= 3 ||
+      [...content.matchAll(/<dt\b[^>]*>([\s\S]*?)<\/dt>/gi)].filter((m) => text(m[1] ?? "", 200).endsWith("?")).length >= 3,
     text: body,
   };
 }

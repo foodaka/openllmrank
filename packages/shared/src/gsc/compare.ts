@@ -49,6 +49,11 @@ export type RankedPage = {
   words: number;
   hasTable: boolean;
   hasFaq: boolean;
+  /**
+   * Whether the page's text names the customer's site (its domain name,
+   * ignoring spaces and punctuation). Null when the page wasn't read.
+   */
+  mentionsYou?: boolean | null;
 };
 
 export type RankComparison = {
@@ -69,7 +74,7 @@ export const COMPARE_MAX_QUERIES = 2;
 /** Results above the customer's page that are kept and classified. */
 export const COMPARE_MAX_PAGES = 8;
 /** Of those, how many are fetched and read. */
-export const COMPARE_MAX_READ = 4;
+export const COMPARE_MAX_READ = 5;
 /** A stored comparison is reused for this long before the search is run again. */
 export const COMPARE_REUSE_MS = 6.5 * 24 * 60 * 60 * 1000;
 
@@ -91,41 +96,95 @@ export function isRoundupTitle(title: string): boolean {
 const STORES = ["play.google.com", "apps.apple.com", "chromewebstore.google.com", "appbrain.com", "apkpure.com", "microsoft.com/store"];
 const COMMUNITY = ["facebook.com", "reddit.com", "quora.com", "youtube.com", "x.com", "twitter.com", "linkedin.com", "tiktok.com", "instagram.com", "pinterest.com"];
 
-const SITEMAP_CHILDREN = 4;
+const SITEMAP_CHILDREN = 6;
+/** Minimum overlap between a URL's last path segment and the result's title to try that URL. */
+const TITLE_MATCH_MIN = 0.45;
+
+/** Share of the search result's title words found in the page's own title. */
+function titleCoverage(resultTitle: string, pageTitle: string): number {
+  const want = tokens(resultTitle.split("|")[0]!.replace(/(\.{3}|…)\s*$/, ""));
+  const have = tokens(pageTitle);
+  if (want.size === 0) return 0;
+  let hit = 0;
+  for (const t of want) if (have.has(t)) hit++;
+  return hit / want.size;
+}
 
 /**
- * Find a hidden result's real address in its site's sitemap: the one URL
- * whose path has a segment starting with the hint. Null unless exactly one
- * page matches, so a guess is never fetched and compared.
+ * Candidate addresses for a result whose address Google hid, best first,
+ * from the site's sitemap: a URL whose path starts with the breadcrumb's
+ * slug prefix when exactly one does, then the URLs whose last path segment
+ * best matches the result's title. Candidates are guesses; the caller must
+ * confirm one by fetching it (see confirmHiddenPage).
  */
 export async function resolveHiddenUrl(args: {
   domain: string;
-  pathHint: string;
+  title: string;
+  pathHint?: string;
   fetchImpl?: typeof fetch;
   resolve?: HostResolver;
-}): Promise<string | null> {
+}): Promise<string[]> {
   const host = args.domain.toLowerCase().replace(/^www\./, "");
-  const hint = args.pathHint.toLowerCase();
-  if (hint.length < 8) return null;
   const get = async (url: string) => (await fetchHtml(url, host, args.fetchImpl, args.resolve, "xml")).html ?? "";
-  const locs = (xml: string) => [...xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)].map((m) => m[1]!.replace(/&amp;/g, "&"));
-  let xml = await get(`https://${host}/sitemap.xml`);
-  if (!xml) xml = await get(`https://www.${host}/sitemap.xml`);
-  if (!xml) return null;
-  let urls = locs(xml);
-  if (/<sitemapindex/i.test(xml)) {
-    urls = (await Promise.all(urls.slice(0, SITEMAP_CHILDREN).map(get))).flatMap(locs);
+  const locs = (xml: string) => [...xml.matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\s\]]+)/gi)].map((m) => m[1]!.replace(/&amp;/g, "&"));
+
+  const robots = await get(`https://${args.domain}/robots.txt`);
+  const declared = [...robots.matchAll(/^sitemap:\s*(\S+)/gim)].map((m) => m[1]!).slice(0, 2);
+  const roots = declared.length > 0 ? declared : [`https://${args.domain}/sitemap.xml`];
+  const urls: string[] = [];
+  for (const root of roots) {
+    const xml = await get(root);
+    let found = locs(xml);
+    if (/<sitemapindex/i.test(xml)) {
+      // Posts are where roundups live; read those sitemaps first.
+      const kids = [...found].sort((x, y) => Number(/post|blog|article/i.test(y)) - Number(/post|blog|article/i.test(x))).slice(0, SITEMAP_CHILDREN);
+      found = (await Promise.all(kids.map(get))).flatMap(locs);
+    }
+    urls.push(...found);
   }
-  const matches = new Set<string>();
+  const pages = new Map<string, string>();
   for (const u of urls) {
     try {
       const parsed = new URL(u);
-      if (parsed.pathname.split("/").some((seg) => seg.toLowerCase().startsWith(hint))) matches.add(`${parsed.origin}${parsed.pathname}`);
+      pages.set(`${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`, u);
     } catch {
       // not a URL
     }
   }
-  return matches.size === 1 ? [...matches][0]! : null;
+  const out: string[] = [];
+  const hint = args.pathHint?.toLowerCase();
+  if (hint && hint.length >= 8) {
+    const byHint = [...pages.entries()].filter(([key]) => new URL(key).pathname.split("/").some((seg) => seg.toLowerCase().startsWith(hint)));
+    if (byHint.length === 1) out.push(byHint[0]![1]);
+  }
+  const title = args.title.split("|")[0]!;
+  const scored = [...pages.entries()]
+    .map(([key, url]) => ({ url, score: similarity((new URL(key).pathname.split("/").filter(Boolean).pop() ?? "").replace(/[-_]/g, " "), title) }))
+    .filter((c) => c.score >= TITLE_MATCH_MIN)
+    .sort((x, y) => y.score - x.score)
+    .slice(0, 2);
+  for (const c of scored) if (!out.includes(c.url)) out.push(c.url);
+  return out.slice(0, 2);
+}
+
+/**
+ * Fetch the candidates in order and return the first whose own title
+ * matches the search result's title. Null when none does, so a wrong page
+ * is never compared.
+ */
+export async function confirmHiddenPage(args: {
+  candidates: string[];
+  title: string;
+  fetchImpl?: typeof fetch;
+  resolve?: HostResolver;
+}): Promise<{ url: string; html: string } | null> {
+  for (const url of args.candidates) {
+    const page = await fetchHtml(url, null, args.fetchImpl, args.resolve);
+    if (page.html === null) continue;
+    const pageTitle = page.html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "";
+    if (titleCoverage(args.title, pageTitle.replace(/&amp;/g, "&")) >= 0.7) return { url: page.finalUrl, html: page.html };
+  }
+  return null;
 }
 
 /** What kind of result this is, from its site and title. */
@@ -162,6 +221,8 @@ export function missingTopics(args: { query: string; own: PageContent | null; ab
       const heading = cleanQuery(raw, 70);
       const words = heading.split(" ").length;
       if (words > 12) continue;
+      // "7. Some Product" is an entry in a list, not a topic a page should cover.
+      if (/^\s*(#?\d+\s*[.):-]|\d+\s)/.test(heading)) continue;
       const reduced = reduce(heading);
       if (reduced.size === 0) continue;
       const key = [...reduced].sort().join(" ");
@@ -181,6 +242,13 @@ export function missingTopics(args: { query: string; own: PageContent | null; ab
     .sort((a, b) => b.pages.size - a.pages.size || a.heading.length - b.heading.length)
     .slice(0, 5)
     .map((c) => ({ heading: c.heading, pages: c.pages.size }));
+}
+
+/** Does the text name the site? "Step Racers" and "step-racers" both count for stepracers.com. */
+function mentions(text: string, host: string): boolean {
+  const label = host.split(".")[0]!.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (label.length < 4) return false;
+  return text.toLowerCase().replace(/[^a-z0-9]/g, "").includes(label);
 }
 
 /** Run one comparison. Throws when the search-results provider fails. */
@@ -206,26 +274,41 @@ export async function compareWithRanking(args: {
   const kinds = picked.map((r) => resultKind(r.domain, r.title));
   // Only read pages whose content can be compared with a web page: not
   // store listings or threads, and not results whose address Google hid.
-  // A hidden address is looked up in the site's sitemap first.
+  // A hidden address is looked up in the site's sitemap and confirmed by
+  // the page's own title before it counts.
   const candidates = picked
     .map((r, i) => ({ r, i }))
-    .filter(({ r, i }) => (r.fetchable !== false || r.pathHint) && (kinds[i] === "page" || kinds[i] === "roundup"))
+    .filter(({ i }) => kinds[i] === "page" || kinds[i] === "roundup")
     .slice(0, COMPARE_MAX_READ);
   const addresses = new Map<number, string>();
-  await Promise.all(
-    candidates.map(async ({ r, i }) => {
-      const url = r.fetchable !== false
-        ? r.url
-        : await resolveHiddenUrl({ domain: r.domain, pathHint: r.pathHint!, fetchImpl: args.fetchImpl, resolve: args.resolve }).catch(() => null);
-      if (url) addresses.set(i, url);
-    }),
-  );
-  const [ownPage, ...pages] = await Promise.all([
+  const html = new Map<number, string>();
+  const [ownPage] = await Promise.all([
     fetchHtml(args.ownUrl, host, args.fetchImpl, args.resolve),
-    ...picked.map((_, i) => (addresses.has(i) ? fetchHtml(addresses.get(i)!, null, args.fetchImpl, args.resolve) : Promise.resolve(null))),
+    ...candidates.map(async ({ r, i }) => {
+      try {
+        if (r.fetchable !== false) {
+          const page = await fetchHtml(r.url, null, args.fetchImpl, args.resolve);
+          if (page.html !== null) html.set(i, page.html);
+          return;
+        }
+        const found = await confirmHiddenPage({
+          candidates: await resolveHiddenUrl({ domain: r.domain, title: r.title, pathHint: r.pathHint, fetchImpl: args.fetchImpl, resolve: args.resolve }),
+          title: r.title,
+          fetchImpl: args.fetchImpl,
+          resolve: args.resolve,
+        });
+        if (found) {
+          addresses.set(i, found.url);
+          html.set(i, found.html);
+        }
+      } catch {
+        // unreadable: the result is still classified
+      }
+    }),
   ]);
+  const pages = picked.map((_, i) => (html.has(i) ? { html: html.get(i)! } : null));
   const ownContent = ownPage!.html === null ? null : extractPageContent(ownPage!.html);
-  const contents = pages.map((p) => (!p || p.html === null ? null : extractPageContent(p.html)));
+  const contents = pages.map((p) => (p ? extractPageContent(p.html) : null));
 
   return {
     query: args.query,
@@ -248,6 +331,7 @@ export async function compareWithRanking(args: {
       words: contents[i]?.words ?? 0,
       hasTable: contents[i]?.hasTable ?? false,
       hasFaq: contents[i]?.hasFaq ?? false,
+      mentionsYou: contents[i] ? mentions(contents[i]!.text, host) : null,
     })),
     missingTopics: ownContent ? missingTopics({ query: args.query, own: ownContent, above: contents.filter((c): c is PageContent => c !== null) }) : [],
   };
@@ -333,7 +417,7 @@ export function dataforseoSerpProvider(
       method: "POST",
       headers: { Authorization: `Basic ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify([{ keyword: query.slice(0, 200), location_code: locationCode, language_code: "en", depth: 20 }]),
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(60_000),
     });
     if (!res.ok) throw new Error(`search results provider returned HTTP ${res.status}`);
     const parsed = SerpResponse.safeParse(await res.json());
