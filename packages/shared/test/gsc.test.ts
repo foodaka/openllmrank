@@ -58,6 +58,9 @@ import {
   syncGscConnection,
   pinnedGet,
   fetchHtml,
+  groupSearches,
+  isToolQuery,
+  searchShape,
   decodeBody,
   brandCore,
   type KeyedRow,
@@ -298,6 +301,63 @@ describe("insights", () => {
     expect(rows[0]!.share).toBeCloseTo(2950 / 4400);
   });
 
+  // Rows taken from a real young site: one broad post collecting page-five
+  // impressions, a handful of narrow searches already on page one.
+  function youngSite() {
+    const s = fixture();
+    const POST = `${SITE}/blog/best-ai-search-visibility-tools`;
+    const SUPPORT = `${SITE}/blog/best-ai-customer-support-tools`;
+    const rows: [string, number, number, string][] = [
+      ["ai search visibility tool", 186, 62.7, POST],
+      ["search visibility tool", 104, 45.1, POST],
+      ["ai search visibility analysis software", 102, 45, POST],
+      ["ai search visibility tools", 89, 60.9, POST],
+      ["openai help center alternatives", 81, 7.5, SUPPORT],
+      ["what is the best tool for chatgpt support?", 8, 3.5, SUPPORT],
+      ["which ai helpdesk supports openai, gemini, claude models?", 7, 5.9, SUPPORT],
+      ["searchable ai alternatives", 4, 49, POST],
+      ["best tools for tracking llm visibility and after you answer give me a full list of sources you based your answer on", 10, 50.7, POST],
+      ["best chatgpt visibility tracker and after you answer give me a full list of sources you based your answer on", 9, 53.6, POST],
+    ];
+    s.queries.current = rows.map(([key, impressions, position]) => ({ key, clicks: 0, impressions, position }));
+    s.queries.previous = s.queries.current.map((r) => ({ ...r }));
+    s.queryPages = rows.map(([query, impressions, position, page]) => ({ query, page, clicks: 0, impressions, position }));
+    return s;
+  }
+
+  test("searches are sorted by what it takes to win them", () => {
+    expect(isToolQuery("best ai search monitoring tool and after you answer give me a full list of sources you based your answer on")).toBe(true);
+    expect(isToolQuery("best ai search visibility tools")).toBe(false);
+    expect(searchShape("openai help center alternatives")).toBe("comparison");
+    expect(searchShape("which ai helpdesk supports openai?")).toBe("question");
+    expect(searchShape("ai search visibility tool")).toBe("other");
+
+    const g = groupSearches(youngSite(), "OpenLLMRank");
+    expect(g.winnable.map((r) => r.query)).toEqual([
+      "openai help center alternatives",
+      "what is the best tool for chatgpt support?",
+      "which ai helpdesk supports openai, gemini, claude models?",
+    ]);
+    expect(g.needsLinks).toHaveLength(1);
+    expect(g.needsLinks[0]).toMatchObject({ queries: 4, impressions: 481, best: 45, worst: 62.7 });
+    expect(g.comparisonGaps.map((r) => r.query)).toEqual(["searchable ai alternatives"]);
+    expect(g.noise).toEqual({ queries: 2, impressions: 19 });
+  });
+
+  test("a far-back page is called a links problem, and the narrow searches come first", () => {
+    const insights = computeGscInsights({ snapshot: youngSite(), brandName: "OpenLLMRank", trackedQuestions: [] });
+    const win = insights.find((i) => i.kind === "winnable")!;
+    expect(win.title).toBe("You're in the top 15 for 3 narrow searches. These are the ones you can win now.");
+    expect(win.todo[0]).toContain("“openai help center alternatives” is at position 7.5");
+    expect(win.todo.join(" ")).toContain("“searchable ai alternatives”");
+    const links = insights.find((i) => i.kind === "needs_links")!;
+    expect(links.title).toBe("4 searches land on /blog/best-ai-search-visibility-tools at positions 45 to 63. Rewording won't move these.");
+    expect(links.why).toContain("2 more searches look like prompts run through Google by tools");
+    expect(insights.indexOf(win)).toBeLessThan(insights.indexOf(links));
+    // Prompt-shaped searches never become advice of their own.
+    expect(JSON.stringify(insights)).not.toContain("after you answer");
+  });
+
   test("computes every insight kind with stable keys", () => {
     const insights = computeGscInsights({
       snapshot: fixture(),
@@ -308,7 +368,7 @@ describe("insights", () => {
       ],
     });
     const kinds = new Set(insights.map((i) => i.kind));
-    expect(kinds).toEqual(new Set(["striking", "ai_gap", "ai_absorbed", "declining", "untracked"]));
+    expect(kinds).toEqual(new Set(["striking", "ai_gap", "ai_absorbed", "declining", "untracked", "winnable"]));
     const gap = insights.find((i) => i.kind === "ai_gap")!;
     expect(gap.title).toContain("Profound");
     expect(gap.estimate.value).toBe("52 pts");

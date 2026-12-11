@@ -15,7 +15,7 @@ import type { RankComparison } from "./compare";
 import { normalizePageUrl, type PageChecks, INVISIBLE } from "./page-check";
 import type { AiRow, GscSnapshot, KeyedRow, QueryPageRow } from "./snapshot";
 
-export type InsightKind = "striking" | "dropped" | "ai_gap" | "ai_absorbed" | "declining" | "untracked";
+export type InsightKind = "striking" | "dropped" | "ai_gap" | "ai_absorbed" | "declining" | "untracked" | "winnable" | "needs_links";
 
 export type GscInsight = {
   /** Stable across syncs, so action states (open/shipped/dismissed) stick. */
@@ -179,9 +179,96 @@ export function strikingDistance(snapshot: GscSnapshot, brandName: string): Quer
         r.position >= STRIKING_MIN_POSITION &&
         r.position <= STRIKING_MAX_POSITION &&
         r.impressions >= STRIKING_MIN_IMPRESSIONS &&
+        !isToolQuery(r.query) &&
         !isBrandedQuery(r.query, brandName),
     )
     .sort((a, b) => b.impressions - a.impressions);
+}
+
+// ── Which searches are worth the effort ────────────────────────────────────
+//
+// Impressions alone mislead: a page-six ranking collects impressions nobody
+// saw, and some "searches" are prompts that tools run through Google. Every
+// non-branded search goes into one group:
+//   winnable    top 15 already; narrow enough to rank without many links
+//   needs links past position 30; rewording the page won't move it
+//   noise       prompt-shaped text typed by a tool, not a buyer
+// Positions 15 to 30 are left to the "almost on page one" insight.
+
+export const WINNABLE_MAX_POSITION = 15;
+export const NEEDS_LINKS_MIN_POSITION = 30;
+
+/** A search that reads like a prompt pasted into Google by a tool. */
+export function isToolQuery(query: string): boolean {
+  const q = query.toLowerCase().trim();
+  return (
+    /\b(after you answer|list of (the )?sources|sources you (based|used)|cite your sources|based your answer on)\b/.test(q) ||
+    q.startsWith('"') ||
+    q.split(/\s+/).length > 16
+  );
+}
+
+const COMPARISON = /\b(vs\.?|versus|alternatives?|competitors?)\b/i;
+
+export type SearchShape = "question" | "comparison" | "other";
+
+export function searchShape(query: string): SearchShape {
+  if (COMPARISON.test(query)) return "comparison";
+  const q = query.trim();
+  return /^(how|what|which|why|when|where|who|is|are|does|do|can|should|will)\b/i.test(q) || q.endsWith("?") || q.split(/\s+/).length >= 6 ? "question" : "other";
+}
+
+export type GroupedSearch = { query: string; page: string | null; position: number; impressions: number; clicks: number; shape: SearchShape };
+
+export type SearchGroups = {
+  /** Top 15 already, most impressions first. */
+  winnable: GroupedSearch[];
+  /** Past position 30, grouped by the page that ranks; biggest first. */
+  needsLinks: { page: string | null; queries: number; impressions: number; best: number; worst: number; examples: string[] }[];
+  /** "X alternatives", "X vs Y" searches where no page of the site is on page one. */
+  comparisonGaps: GroupedSearch[];
+  noise: { queries: number; impressions: number };
+};
+
+export function groupSearches(snapshot: GscSnapshot, brandName: string): SearchGroups {
+  const pageBy = new Map(bestPagePerQuery(snapshot.queryPages).map((r) => [r.query, r.page]));
+  const winnable: GroupedSearch[] = [];
+  const comparisonGaps: GroupedSearch[] = [];
+  const far = new Map<string, { page: string | null; rows: KeyedRow[] }>();
+  const noise = { queries: 0, impressions: 0 };
+  for (const r of snapshot.queries.current) {
+    if (r.position === null || isBrandedQuery(r.key, brandName)) continue;
+    if (isToolQuery(r.key)) {
+      noise.queries++;
+      noise.impressions += r.impressions;
+      continue;
+    }
+    const row: GroupedSearch = { query: r.key, page: pageBy.get(r.key) ?? null, position: r.position, impressions: r.impressions, clicks: r.clicks, shape: searchShape(r.key) };
+    if (row.position <= WINNABLE_MAX_POSITION) winnable.push(row);
+    if (row.shape === "comparison" && row.position > 10) comparisonGaps.push(row);
+    if (row.position > NEEDS_LINKS_MIN_POSITION && row.shape !== "comparison") {
+      const key = row.page ?? "";
+      const g = far.get(key) ?? { page: row.page, rows: [] };
+      g.rows.push(r);
+      far.set(key, g);
+    }
+  }
+  const byImpressions = <T extends { impressions: number }>(a: T, b: T) => b.impressions - a.impressions;
+  return {
+    winnable: winnable.sort(byImpressions),
+    comparisonGaps: comparisonGaps.sort(byImpressions),
+    needsLinks: [...far.values()]
+      .map((g) => ({
+        page: g.page,
+        queries: g.rows.length,
+        impressions: g.rows.reduce((n, r) => n + r.impressions, 0),
+        best: Math.min(...g.rows.map((r) => r.position!)),
+        worst: Math.max(...g.rows.map((r) => r.position!)),
+        examples: [...g.rows].sort(byImpressions).slice(0, 3).map((r) => r.key),
+      }))
+      .sort(byImpressions),
+    noise,
+  };
 }
 
 export type DroppedRow = {
@@ -734,6 +821,7 @@ export function computeGscInsights(args: {
       (q) =>
         q.impressions >= 20 &&
         isQuestionShaped(q.key) &&
+        !isToolQuery(q.key) &&
         !isBrandedQuery(q.key, brandName) &&
         !trackedTexts.some((t) => similarity(t, q.key) >= 0.5),
     )
@@ -754,6 +842,67 @@ export function computeGscInsights(args: {
       weight: total * 0.02,
       urls: [],
       queries: untracked.map((q) => cleanQuery(q.key, 200)),
+    });
+  }
+
+  // 7. Where the effort pays: searches already in reach, and the ones that
+  // need links before any rewording matters.
+  const groups = groupSearches(snapshot, brandName);
+  const reach = groups.winnable.filter((r) => !droppedKeys.has(r.query));
+  const quote = (rows: GroupedSearch[], n = 3) => list(rows.slice(0, n).map((r) => `“${cleanQuery(r.query, 70)}” (position ${pos(r.position)})`));
+  if (reach.length >= 2 || groups.comparisonGaps.length > 0) {
+    const questions = reach.filter((r) => r.shape === "question");
+    const comparisons = reach.filter((r) => r.shape === "comparison");
+    const impressions = reach.reduce((n, r) => n + r.impressions, 0);
+    const todo: string[] = [];
+    for (const r of reach.slice(0, 3)) {
+      const where = r.page ? ` on ${pageName(r.page)}` : "";
+      todo.push(
+        r.position > 4
+          ? `“${cleanQuery(r.query, 70)}” is at position ${pos(r.position)}${where} with ${fmt(r.impressions)} impressions. Getting it into the top three is the nearest click you have.`
+          : `“${cleanQuery(r.query, 70)}” is already at position ${pos(r.position)}${where}. Keep that page current.`,
+      );
+    }
+    if (questions.length > 0) todo.push(`${questions.length === 1 ? "One of these is a specific question" : `${questions.length} of these are specific questions`}. Write one page per question people ask, in their wording: that is the kind of search your site ranks for.`);
+    if (comparisons.length > 0) todo.push(`${comparisons.length === 1 ? "One is a comparison search" : `${comparisons.length} are comparison searches`} (“vs”, “alternatives”). Each rival people look up deserves its own comparison page.`);
+    if (groups.comparisonGaps.length > 0) {
+      todo.push(`People also search ${quote(groups.comparisonGaps)} and no page of yours is on page one for ${groups.comparisonGaps.length === 1 ? "it" : "them"}. A dedicated page for each is the same kind of win.`);
+    }
+    out.push({
+      key: "gsc:winnable-searches",
+      kind: "winnable",
+      title:
+        reach.length >= 2
+          ? `You're in the top ${WINNABLE_MAX_POSITION} for ${reach.length} narrow searches. These are the ones you can win now.`
+          : `People search for comparisons you have no page-one answer for.`,
+      why:
+        reach.length >= 2
+          ? `Specific questions and comparisons rank without many links, which is why these are where they are${groups.needsLinks.length > 0 ? " while your broad searches sit past position 30" : ""}. Each is small (${fmt(impressions)} impressions between them in ${snapshot.window.days} days), so the gain comes from covering many of them, not from one.`
+          : `Comparison searches come from people choosing between products, and the large sites rarely write these pages.`,
+      evidence: [`${reach.length} in the top ${WINNABLE_MAX_POSITION}`, `${questions.length} questions`, `${comparisons.length} comparisons`, `${fmt(impressions)} impr.`],
+      todo,
+      estimate: { value: String(reach.length), label: `searches in the top ${WINNABLE_MAX_POSITION}` },
+      weight: Math.max(1, reach.reduce((n, r) => n + Math.max(0, r.impressions * (typicalCtr(3) - (r.impressions > 0 ? r.clicks / r.impressions : 0))), 0)),
+      urls: [...new Set(reach.slice(0, 3).map((r) => r.page).filter((p): p is string => Boolean(p)))],
+    });
+  }
+  for (const g of groups.needsLinks.filter((x) => x.queries >= 3 && x.impressions >= 100).slice(0, 2)) {
+    const page = g.page ? pageName(g.page) : "your site";
+    out.push({
+      key: keyFor("needs-links", g.page ?? "site"),
+      kind: "needs_links",
+      title: `${g.queries} searches land on ${page} at positions ${Math.round(g.best)} to ${Math.round(g.worst)}. Rewording won't move these.`,
+      why: `Past position ${NEEDS_LINKS_MIN_POSITION} a result is on page four or later, so most of these ${fmt(g.impressions)} impressions are results nobody scrolled to. Searches this broad are held by sites with many other sites linking to them: the gap is links, not wording.${groups.noise.queries > 0 ? ` (${groups.noise.queries} more ${groups.noise.queries === 1 ? "search looks" : "searches look"} like prompts run through Google by tools, ${fmt(groups.noise.impressions)} impressions, and ${groups.noise.queries === 1 ? "is" : "are"} left out of all of this.)` : ""}`,
+      evidence: [`${g.queries} searches`, `${fmt(g.impressions)} impr.`, `pos. ${Math.round(g.best)} to ${Math.round(g.worst)}`, ...g.examples.slice(0, 2).map((q) => `“${cleanQuery(q, 50)}”`)],
+      todo: [
+        `Leave the wording of ${page} alone for now: a new title won't lift it from page ${Math.ceil(g.best / 10)} to page one.`,
+        `Earn links to it. The lists and comparison sites that rank for these searches are the place to start: being named and linked there counts with Google and with AI answers.`,
+        ...(reach.length >= 2 ? [`Until then, put the writing time into the narrow searches you already rank for.`] : []),
+      ],
+      estimate: { value: fmt(g.impressions), label: `impressions past position ${NEEDS_LINKS_MIN_POSITION}` },
+      // Informational: sorted below anything with a click estimate.
+      weight: 0.5,
+      urls: g.page ? [g.page] : [],
     });
   }
 

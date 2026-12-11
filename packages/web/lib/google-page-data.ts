@@ -187,6 +187,8 @@ const BUCKET: Record<GscInsight["kind"], ActionItem["bucket"]> = {
   ai_absorbed: "On-Site",
   declining: "On-Site",
   untracked: "Positioning",
+  winnable: "On-Site",
+  needs_links: "Off-Site",
 };
 
 /**
