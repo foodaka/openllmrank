@@ -212,6 +212,10 @@ export function supabaseGscStore(service: SupabaseClient): GscStore {
       const ids = (old ?? []).map((r: { id: string }) => r.id);
       if (ids.length > 0) await service.from("gsc_snapshots").delete().in("id", ids);
     },
+    async loadBrandName(conn) {
+      const { data } = await service.from("brands").select("name").eq("id", conn.brand_id).maybeSingle();
+      return (data as { name?: string } | null)?.name ?? null;
+    },
     async loadRankComparisons(conn) {
       const { data } = await service
         .from("gsc_snapshots")

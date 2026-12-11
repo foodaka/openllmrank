@@ -5,6 +5,7 @@
 // All numbers arrive precomputed from lib/google-page-data.ts.
 
 import { useMemo, useRef, useState } from "react";
+import { stripChatMarkers } from "@/lib/chat-markers";
 import { useRouter } from "next/navigation";
 import type { GscSite } from "@openllmrank/shared/gsc";
 import type { GscConnection } from "@/lib/google-search";
@@ -522,7 +523,8 @@ function Ask({ brandId }: { brandId: string }) {
 }
 
 /** Minimal, safe rendering: paragraphs, bullets and **bold**. No HTML. */
-function AnswerText({ text }: { text: string }) {
+function AnswerText({ text: raw }: { text: string }) {
+  const text = stripChatMarkers(raw);
   const blocks = text.split(/\n{2,}/).map((b) => b.trim()).filter(Boolean);
   const inline = (s: string) => s.split(/(\*\*[^*]+\*\*)/g).map((part, i) => (part.startsWith("**") && part.endsWith("**") ? <b key={i}>{part.slice(2, -2)}</b> : <span key={i}>{part}</span>));
   return (
