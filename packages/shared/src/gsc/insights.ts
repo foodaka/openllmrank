@@ -11,6 +11,7 @@
 //   untracked         question-shaped searches you get impressions for but don't track
 
 import { createHash } from "node:crypto";
+import type { RankComparison } from "./compare";
 import { normalizePageUrl, type PageChecks } from "./page-check";
 import type { AiRow, GscSnapshot, KeyedRow, QueryPageRow } from "./snapshot";
 
@@ -222,6 +223,87 @@ export function pageCheckTargets(snapshot: GscSnapshot): string[] {
   return [...new Set(pages)];
 }
 
+/** The searches worth a ranking comparison: dropped first, then the biggest in striking distance. */
+export function comparisonTargets(snapshot: GscSnapshot): { query: string; page: string }[] {
+  const out: { query: string; page: string }[] = [];
+  const seen = new Set<string>();
+  const add = (query: string, page: string | null) => {
+    if (!page || seen.has(query)) return;
+    seen.add(query);
+    out.push({ query, page });
+  };
+  for (const r of droppedQueries(snapshot, "")) add(r.query, r.page);
+  for (const r of strikingDistance(snapshot, "")) add(r.query, r.page);
+  return out.slice(0, 2);
+}
+
+function median(nums: number[]): number {
+  const s = [...nums].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length === 0 ? 0 : s.length % 2 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
+}
+function roundTo(n: number, step: number): number {
+  return Math.max(step, Math.round(n / step) * step);
+}
+
+export type RankingAdvice = { todo: string[]; evidence: string[] };
+
+/**
+ * What ranks above the customer's page and, where those pages could be
+ * read, what they have that it doesn't. Null when no comparison is stored
+ * or there is nothing specific to say.
+ */
+export function rankingAdvice(args: { page: string; comparison: RankComparison | null | undefined }): RankingAdvice | null {
+  const c = args.comparison;
+  if (!c || c.above.length === 0) return null;
+  const page = cleanQuery(displayPath(args.page), 100);
+  const n = c.above.length;
+  const read = c.above.filter((p) => p.ok);
+  const todo: string[] = [];
+  const named = (pages: RankComparison["above"], max = 3) => list(pages.slice(0, max).map((p) => p.domain));
+
+  const stores = c.above.filter((p) => p.kind === "store");
+  if (stores.length > 0 && (stores[0]!.position <= 3 || stores.length >= 2)) {
+    todo.push(
+      `App-store listings rank for this search (${named(stores, 2)}, from position ${stores[0]!.position}). Google treats it as a search for an app, so the name and description of your own store listing count here as much as ${page} does.`,
+    );
+  }
+  const roundups = c.above.filter((p) => p.kind === "roundup");
+  if (roundups.length >= 2) {
+    const examples = roundups.slice(0, 3).map((p) => `“${cleanQuery(p.title, 60)}” (${p.domain})`);
+    todo.push(
+      `${roundups.length} of the ${n} results above you are roundups: ${list(examples)}. One product's page rarely outranks these, and AI answers cite them too. Ask each to add you, or publish your own comparison.`,
+    );
+  }
+  const community = c.above.filter((p) => p.kind === "community");
+  if (community.length > 0) {
+    todo.push(`${community.length === 1 ? "A community thread ranks" : `${community.length} community threads rank`} above you (${named(community)}). Answer in ${community.length === 1 ? "it" : "them"} where it's useful: these get read and cited.`);
+  }
+  if (c.own.ok && read.length >= 2) {
+    if (c.missingTopics.length > 0) {
+      const topics = c.missingTopics.slice(0, 4).map((t) => `“${t.heading}” (${t.pages} of ${read.length})`);
+      todo.push(`Pages above you have sections ${page} doesn't: ${list(topics)}. Decide which belong on your page and add them.`);
+    }
+    const typical = median(read.map((p) => p.words));
+    if (typical >= 300 && c.own.words < typical * 0.6) {
+      todo.push(`${page} has about ${fmt(roundTo(c.own.words, 50))} words; the pages above it have about ${fmt(roundTo(typical, 50))}. Add depth where they go further.`);
+    }
+    const tables = read.filter((p) => p.hasTable).length;
+    if (!c.own.hasTable && tables * 2 >= read.length) {
+      todo.push(`${tables} of the ${read.length} pages above you have a comparison table and ${page} doesn't. Add one.`);
+    }
+    const faqs = read.filter((p) => p.hasFaq).length;
+    if (!c.own.hasFaq && faqs * 2 >= read.length) {
+      todo.push(`${faqs} of the ${read.length} pages above you have an FAQ and ${page} doesn't. Add one.`);
+    }
+    if (todo.length === 0 && read.length >= 3) {
+      todo.push(`We compared ${page} with ${read.length} pages above it (${named(read)}) and found no gap in sections, length, tables or FAQs. The difference is more likely who links to them.`);
+    }
+  }
+  if (todo.length === 0) return null;
+  return { todo, evidence: [`above you: ${named(c.above)}`] };
+}
+
 // ── On-page advice, checked against the live page ──────────────────────────
 
 function covers(text: string, query: string): boolean {
@@ -290,7 +372,10 @@ export function onPageAdvice(args: { page: string; query: string; checks: PageCh
     const notLinking = hubs.filter((h) => !linking.includes(h));
     const path = (h: string) => cleanQuery(h.slice(h.indexOf("/") === -1 ? h.length : h.indexOf("/")) || "/", 60);
     if (notLinking.length === 0) {
-      const anchor = args.checks.pages[linking[0]!]?.links.find((l) => l.to === key)?.text;
+      // Show the anchor that is closest to the search across those pages.
+      const anchor = linking
+        .flatMap((h) => args.checks!.pages[h]?.links.filter((l) => l.to === key && l.text).map((l) => l.text) ?? [])
+        .sort((x, y) => similarity(y, args.query) - similarity(x, args.query))[0];
       links = `Your ${hubs.length === 1 ? "most-clicked page already links" : `${hubs.length} most-clicked pages already link`} to it${anchor ? `, as “${cleanQuery(anchor, 60)}”` : ""}. More internal links won't be the fix.`;
     } else {
       linksDone = false;
@@ -376,6 +461,7 @@ export function computeGscInsights(args: {
     const query = cleanQuery(r.query);
     const page = r.page ? cleanQuery(displayPath(r.page), 100) : null;
     const advice = r.page ? onPageAdvice({ page: r.page, query: r.query, checks }) : null;
+    const ranking = r.page ? rankingAdvice({ page: r.page, comparison: snapshot.rankComparisons?.[r.query] }) : null;
     const offPageOne = r.prev.position! <= 10 && r.cur.position! > 10;
     out.push({
       key: keyFor("dropped", r.query),
@@ -386,12 +472,13 @@ export function computeGscInsights(args: {
         `pos. ${pos(r.prev.position)} → ${pos(r.cur.position)}`,
         `impr. ${fmt(r.prev.impressions)} → ${fmt(r.cur.impressions)}`,
         ...(page ? [page] : []),
+        ...(ranking?.evidence ?? []),
       ],
       todo: [
         page
           ? `Check what changed on ${page} in the last eight weeks: copy, title, internal links, redirects, load speed.`
           : `Find which page used to rank for this and check what changed on it in the last eight weeks.`,
-        `Search “${query}” and see which results now sit above you, and what they cover that you don't.`,
+        ...(ranking ? ranking.todo : [`Search “${query}” and see which results now sit above you, and what they cover that you don't.`]),
         ...(advice && (checks?.pages[normalizePageUrl(r.page!)]?.ok ?? false) ? [advice.targeting, ...(advice.links ? [advice.links] : [])] : []),
       ],
       estimate: { value: `−${r.lost.toFixed(1)}`, label: `positions vs previous ${snapshot.window.days} days` },
@@ -408,6 +495,19 @@ export function computeGscInsights(args: {
     const page = cleanQuery(displayPath(r.page), 100);
     const query = cleanQuery(r.query);
     const advice = onPageAdvice({ page: r.page, query: r.query, checks });
+    const ranking = rankingAdvice({ page: r.page, comparison: snapshot.rankComparisons?.[r.query] });
+    const facts = checks?.pages[normalizePageUrl(r.page)];
+    // Structure step: from the comparison when there is one, else from the
+    // page check, else the unverified reminder.
+    const structure: string[] = ranking
+      ? ranking.todo
+      : facts?.ok && facts.hasFaq !== undefined
+        ? facts.hasFaq && facts.hasTable
+          ? advice.alreadyDone
+            ? [`Search “${query}” and compare ${page} with the results above it: what they cover that it doesn't, and who links to them.`]
+            : []
+          : [`${page} has no ${list([...(facts.hasFaq ? [] : ["FAQ"]), ...(facts.hasTable ? [] : ["comparison table"])])}. Add one: Google and AI answers both lift structured facts.`]
+        : [`Add a short FAQ or comparison table: Google and AI answers both lift structured facts.`];
     out.push({
       key: keyFor("striking", r.query),
       kind: "striking",
@@ -417,14 +517,8 @@ export function computeGscInsights(args: {
       why: r.position! > 10
         ? `Moving from page two to page one usually multiplies clicks several times. Gemini grounds its answers on Google results, so a better Google rank tends to help there too.`
         : `Most clicks go to the top three results. ${page} already ranks on page one for this, so small improvements pay off.`,
-      evidence: [`pos. ${pos(r.position)}`, `${fmt(r.impressions)} impr.`, `CTR ${pct(ctr, 1)}`, page],
-      todo: [
-        advice.targeting,
-        ...(advice.links ? [advice.links] : []),
-        advice.alreadyDone
-          ? `Search “${query}” and compare ${page} with the results above it: what they cover that it doesn't, and who links to them.`
-          : `Add a short FAQ or comparison table: Google and AI answers both lift structured facts.`,
-      ],
+      evidence: [`pos. ${pos(r.position)}`, `${fmt(r.impressions)} impr.`, `CTR ${pct(ctr, 1)}`, page, ...(ranking?.evidence ?? [])],
+      todo: [advice.targeting, ...(advice.links ? [advice.links] : []), ...structure],
       estimate: { value: `+${fmt(gain)}`, label: "clicks / 28 days (estimate)" },
       weight: gain,
       urls: [r.page],

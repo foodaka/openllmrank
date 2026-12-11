@@ -6,6 +6,7 @@ export * from "./crypto";
 export * from "./dates";
 export * from "./insights";
 export * from "./page-check";
+export * from "./compare";
 export * from "./oauth";
 export * from "./snapshot";
 export * from "./flag";

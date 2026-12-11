@@ -26,6 +26,21 @@ export type PageFacts = {
   opening: string;
   /** Links to other checked pages on the same site: normalized target and anchor text. */
   links: { to: string; text: string }[];
+  /** Visible words in the main content. Absent on checks stored before this existed. */
+  words?: number;
+  hasTable?: boolean;
+  hasFaq?: boolean;
+};
+
+/** What a page covers, for comparing it with the pages that outrank it. */
+export type PageContent = {
+  words: number;
+  /** H2 and H3 headings, in order. */
+  headings: string[];
+  hasTable: boolean;
+  hasFaq: boolean;
+  /** Main-content text, capped; used for coverage checks and never stored. */
+  text: string;
 };
 
 export type PageChecks = {
@@ -103,14 +118,17 @@ const defaultResolver: HostResolver = async (hostname) => {
 };
 
 /**
- * Only http(s) URLs on the connected property that resolve to public
- * addresses. A site owner controls their own DNS, so without this a
- * property could point our server at an internal address.
+ * Only http(s) URLs on standard ports that resolve to public addresses.
+ * With a host, also only URLs on that Search Console property; null allows
+ * any public site (used for the pages that rank above the customer's).
+ * A site owner controls their own DNS, so without this a property could
+ * point our server at an internal address.
  */
-async function assertFetchable(url: URL, host: string, resolve: HostResolver): Promise<void> {
+async function assertFetchable(url: URL, host: string | null, resolve: HostResolver): Promise<void> {
   if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("not http(s)");
   if (url.username || url.password) throw new Error("credentials in URL");
-  if (!onProperty(url, host)) throw new Error("outside the connected property");
+  if (url.port && url.port !== "443" && url.port !== "80") throw new Error("non-standard port");
+  if (host !== null && !onProperty(url, host)) throw new Error("outside the connected property");
   const addrs = await resolve(url.hostname);
   if (addrs.length === 0 || addrs.some(isPrivateAddress)) throw new Error("not a public address");
 }
@@ -152,13 +170,11 @@ export function extractPageFacts(html: string, pageUrl: string, targets: Set<str
     }
     if (to === self || !targets.has(to)) continue;
     const anchor = text(m[3] ?? "", 80);
-    // Prefer the first link with real anchor text over an image or icon link.
-    if (seen.has(to)) {
-      const existing = links.find((l) => l.to === to)!;
-      if (!existing.text && anchor) existing.text = anchor;
-      continue;
-    }
-    seen.add(to);
+    // Keep each distinct anchor (a page often links the same target from its
+    // navigation and its body), a few per target.
+    const key = `${to} ${anchor.toLowerCase()}`;
+    if (seen.has(key) || links.filter((l) => l.to === to).length >= 4) continue;
+    seen.add(key);
     links.push({ to, text: anchor });
   }
 
@@ -173,13 +189,46 @@ export function extractPageFacts(html: string, pageUrl: string, targets: Set<str
   } else {
     opening = text(content.slice(0, 20_000), 500);
   }
-  return { title, h1, opening, links };
+  const c = extractPageContent(html);
+  return { title, h1, opening, links, words: c.words, hasTable: c.hasTable, hasFaq: c.hasFaq };
+}
+
+/** Headings, length and structure of a page's main content. Exported for tests. */
+export function extractPageContent(html: string): PageContent {
+  const faqSchema = /"@type"\s*:\s*"FAQPage"/i.test(html);
+  const content = html
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(script|style|noscript|svg|template|head|nav|header|footer|aside|form)\b[\s\S]*?<\/\1>/gi, " ");
+  const headings = [...content.matchAll(/<h[23]\b[^>]*>([\s\S]*?)<\/h[23]>/gi)]
+    .map((m) => text(m[1] ?? "", 120))
+    .filter(Boolean)
+    .slice(0, 80);
+  const body = text(content, 60_000);
+  const questions = headings.filter((h) => h.endsWith("?")).length;
+  return {
+    words: body ? body.split(" ").length : 0,
+    headings,
+    // A real table has several rows; layout tables with one or two don't count.
+    hasTable: [...content.matchAll(/<table\b[\s\S]*?<\/table>/gi)].some((t) => (t[0].match(/<tr\b/gi) ?? []).length >= 3),
+    hasFaq: faqSchema || questions >= 3 || headings.some((h) => /\b(faqs?|frequently asked)\b/i.test(h)),
+    text: body,
+  };
 }
 
 // ── Fetching ───────────────────────────────────────────────────────────────
 
-async function fetchPage(url: string, host: string, targets: Set<string>, fetchImpl: typeof fetch, resolve: HostResolver): Promise<PageFacts> {
-  const empty = (status: number): PageFacts => ({ url, ok: false, status, title: "", h1: [], opening: "", links: [] });
+/**
+ * Guarded GET of one HTML page. Returns the HTML and the final URL, or null
+ * with the last status when it can't be fetched. host null allows any
+ * public site.
+ */
+export async function fetchHtml(
+  url: string,
+  host: string | null,
+  fetchImpl: typeof fetch = fetch,
+  resolve: HostResolver = defaultResolver,
+): Promise<{ html: string | null; status: number; finalUrl: string }> {
+  const none = (status: number) => ({ html: null, status, finalUrl: url });
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
@@ -193,21 +242,26 @@ async function fetchPage(url: string, host: string, targets: Set<string>, fetchI
       });
       if (res.status >= 300 && res.status < 400) {
         const loc = res.headers.get("location");
-        if (!loc) return empty(res.status);
+        if (!loc) return none(res.status);
         current = new URL(loc, current);
         continue;
       }
-      if (!res.ok) return empty(res.status);
-      if (!/text\/html|application\/xhtml/i.test(res.headers.get("content-type") ?? "")) return empty(res.status);
-      const html = await readCapped(res);
-      return { url, ok: true, status: res.status, ...extractPageFacts(html, current.toString(), targets) };
+      if (!res.ok) return none(res.status);
+      if (!/text\/html|application\/xhtml/i.test(res.headers.get("content-type") ?? "")) return none(res.status);
+      return { html: await readCapped(res), status: res.status, finalUrl: current.toString() };
     }
-    return empty(0);
+    return none(0);
   } catch {
-    return empty(0);
+    return none(0);
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function fetchPage(url: string, host: string, targets: Set<string>, fetchImpl: typeof fetch, resolve: HostResolver): Promise<PageFacts> {
+  const r = await fetchHtml(url, host, fetchImpl, resolve);
+  if (r.html === null) return { url, ok: false, status: r.status, title: "", h1: [], opening: "", links: [] };
+  return { url, ok: true, status: r.status, ...extractPageFacts(r.html, r.finalUrl, targets) };
 }
 
 async function readCapped(res: Response): Promise<string> {

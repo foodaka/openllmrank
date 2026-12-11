@@ -10,7 +10,8 @@
 
 import { GscClient, GscError } from "./client";
 import { decryptToken } from "./crypto";
-import { pageCheckTargets } from "./insights";
+import { compareQueries, dataforseoSerpProvider, type RankComparisons, type SerpProvider } from "./compare";
+import { comparisonTargets, pageCheckTargets } from "./insights";
 import { refreshAccessToken } from "./oauth";
 import { checkPages, type PageChecks } from "./page-check";
 import { fetchGscSnapshot, type GscSnapshot } from "./snapshot";
@@ -36,6 +37,8 @@ export type GscStore = {
     conn: GscConnectionRow,
     patch: { status?: string; last_synced_at?: string; last_sync_error?: string | null; sync_started_at?: string | null },
   ): Promise<void>;
+  /** Ranking comparisons from the brand's latest stored snapshot, so they can be reused for a week. */
+  loadRankComparisons?(conn: GscConnectionRow): Promise<RankComparisons | null>;
 };
 
 export type SyncResult =
@@ -83,6 +86,11 @@ export async function syncGscConnection(args: {
    * pass null to skip (tests that fake the Google API).
    */
   pageChecker?: ((snapshot: GscSnapshot, targets: string[]) => Promise<PageChecks | null>) | null;
+  /**
+   * Google results for the ranking comparison. Defaults to DataForSEO when
+   * its credentials are set; pass null to skip.
+   */
+  serp?: SerpProvider | null;
   now?: Date;
 }): Promise<SyncResult> {
   const { conn, store } = args;
@@ -111,6 +119,18 @@ export async function syncGscConnection(args: {
         snapshot.pageChecks = await checker(snapshot, pageCheckTargets(snapshot));
       } catch (e) {
         snapshot.warnings.push(`page checks: ${(e as Error).message}`);
+      }
+    }
+    const serp = args.serp === undefined ? dataforseoSerpProvider() : args.serp;
+    const toCompare = comparisonTargets(snapshot);
+    if (serp && toCompare.length > 0) {
+      try {
+        const previous = (await store.loadRankComparisons?.(conn)) ?? null;
+        const r = await compareQueries({ items: toCompare, siteUrl: snapshot.siteUrl, serp, previous, now: args.now });
+        snapshot.rankComparisons = r.comparisons;
+        snapshot.warnings.push(...r.warnings);
+      } catch (e) {
+        snapshot.warnings.push(`ranking comparison: ${(e as Error).message}`);
       }
     }
     await store.saveSnapshot({ conn, snapshot });

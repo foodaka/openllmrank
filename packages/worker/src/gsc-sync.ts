@@ -21,6 +21,7 @@ import {
   syncGscConnection,
   type GscConnectionRow,
   type GscStore,
+  type RankComparisons,
 } from "@openllmrank/shared/gsc";
 import { db } from "./db";
 import { alert } from "./alerts";
@@ -71,6 +72,13 @@ export function flaggedForSync(rows: DueConnection[], env: Record<string, string
 
 export function bunSqlGscStore(sql: SQL): GscStore {
   return {
+    async loadRankComparisons(conn) {
+      const rows = (await sql`
+        select data->'rankComparisons' as comparisons from public.gsc_snapshots
+        where brand_id = ${conn.brand_id} order by synced_at desc limit 1
+      `) as { comparisons: RankComparisons | null }[];
+      return rows[0]?.comparisons ?? null;
+    },
     // Both writes only land while the connection is still the one this sync
     // started with (same id, property and token): a disconnect or reconnect
     // mid-sync wins, and the late sync becomes a no-op.

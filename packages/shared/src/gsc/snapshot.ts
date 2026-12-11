@@ -6,6 +6,7 @@
 // one shape. Rows are capped before storage (biggest by impressions), but
 // fetched with a large row limit first so low-click rows are not lost.
 
+import type { RankComparisons } from "./compare";
 import type { PageChecks } from "./page-check";
 import { GscClient, GscError, GSC_MAX_ROW_LIMIT, type GscRow } from "./client";
 import {
@@ -67,6 +68,12 @@ export type GscSnapshot = {
    * when the check was skipped or failed.
    */
   pageChecks?: PageChecks | null;
+  /**
+   * For the top flagged searches: the pages ranking above the customer's
+   * and what they have that it doesn't. Keyed by search. Absent when no
+   * search-results provider is configured.
+   */
+  rankComparisons?: RankComparisons | null;
 };
 
 function metricOf(rows: { clicks: number; impressions: number; position?: number | null }[]): Metric {

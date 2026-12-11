@@ -31,6 +31,13 @@ import {
   windowEnding,
   type GscSnapshot,
   checkPages,
+  compareQueries,
+  compareWithRanking,
+  dataforseoSerpProvider,
+  extractPageContent,
+  isRoundupTitle,
+  rankingAdvice,
+  resultKind,
   droppedQueries,
   extractPageFacts,
   isPrivateAddress,
@@ -497,5 +504,120 @@ describe("lost ranking and live-page checks", () => {
     expect(calls).toEqual([]);
     for (const ip of ["127.0.0.1", "169.254.169.254", "192.168.1.1", "172.20.0.1", "100.64.0.1", "::1", "fd00::1", "::ffff:10.0.0.1"]) expect(isPrivateAddress(ip)).toBe(true);
     for (const ip of ["93.184.216.34", "2606:4700::1111"]) expect(isPrivateAddress(ip)).toBe(false);
+  });
+});
+
+describe("comparison with the pages ranking above", () => {
+  const OWN = "https://www.example.com/step-challenge-app";
+  const page = (h2: string[], extra = "") =>
+    `<html><head><title>t</title></head><body><main><h1>Step challenge app</h1>${h2.map((h) => `<h2>${h}</h2><p>${"word ".repeat(120)}</p>`).join("")}${extra}</main></body></html>`;
+  const TABLE = "<table><tr><th>a</th></tr><tr><td>1</td></tr><tr><td>2</td></tr></table>";
+  const site: Record<string, string> = {
+    [OWN]: page(["How it works"]),
+    "https://a.test/best": page(["1. Pacer for Teams", "Pricing compared", "How we tested", "FAQ"], TABLE),
+    "https://b.test/top": page(["Pacer for Teams", "Step challenge app pricing compared", "Conclusion", "Frequently asked questions"], TABLE),
+    "https://c.test/app": page(["How it works", "Is it free?", "Does it sync?", "Who is it for?"]),
+  };
+  const fetchImpl = (async (url: string) =>
+    site[url] ? new Response(site[url], { headers: { "content-type": "text/html" } }) : new Response("", { status: 404 })) as unknown as typeof fetch;
+  const resolve = async () => ["93.184.216.34"];
+  const serp = async () => [
+    { position: 1, url: "https://a.test/best", domain: "a.test", title: "10 Best Step Challenge Apps" },
+    { position: 2, url: "https://a.test/other", domain: "a.test", title: "Another page on the same site" },
+    { position: 3, url: "https://b.test/top", domain: "www.b.test", title: "Top Step Challenge Apps for Teams" },
+    { position: 4, url: "https://c.test/app", domain: "c.test", title: "StepThing: walk together" },
+    { position: 5, url: "https://gone.test/x", domain: "gone.test", title: "Gone" },
+    { position: 6, url: "https://play.google.com/store/apps/details?id=x", domain: "play.google.com", title: "Step App - Apps on Google Play" },
+    { position: 7, url: "https://reddit.com/", domain: "www.reddit.com", title: "Step challenge apps? : r/x", fetchable: false },
+    { position: 8, url: "https://hidden.test/", domain: "hidden.test", title: "A page whose address Google hid", fetchable: false },
+    { position: 9, url: OWN, domain: "www.example.com", title: "Step Challenge App" },
+    { position: 10, url: "https://below.test/", domain: "below.test", title: "Below us" },
+  ];
+
+  test("reads structure from a page", () => {
+    const c = extractPageContent(site["https://a.test/best"]!);
+    expect(c.headings).toEqual(["1. Pacer for Teams", "Pricing compared", "How we tested", "FAQ"]);
+    expect(c.hasTable).toBe(true);
+    expect(c.hasFaq).toBe(true);
+    expect(c.words).toBeGreaterThan(480);
+    expect(extractPageContent(site[OWN]!).hasFaq).toBe(false);
+    // Three question headings count as an FAQ even without the word.
+    expect(extractPageContent(site["https://c.test/app"]!).hasFaq).toBe(true);
+    expect(isRoundupTitle("10 Best Step Challenge Apps")).toBe(true);
+    expect(isRoundupTitle("StepThing: walk together")).toBe(false);
+    expect(resultKind("apps.apple.com", "Step app")).toBe("store");
+    expect(resultKind("www.facebook.com", "Best free app")).toBe("community");
+  });
+
+  test("compares against the pages above only, one per site", async () => {
+    const c = (await compareWithRanking({ query: "step challenge app", ownUrl: OWN, siteUrl: "sc-domain:example.com", serp, fetchImpl, resolve }))!;
+    expect(c.ownPosition).toBe(9);
+    expect(c.above.map((p) => p.domain)).toEqual(["a.test", "b.test", "c.test", "gone.test", "play.google.com", "reddit.com", "hidden.test"]);
+    expect(c.above.map((p) => p.kind)).toEqual(["roundup", "roundup", "page", "page", "store", "community", "page"]);
+    // Store listings, threads and hidden addresses are classified but never fetched.
+    expect(c.above.map((p) => p.ok)).toEqual([true, true, true, false, false, false, false]);
+    // Shared by two pages, absent from ours; generic and already-covered headings are dropped.
+    expect(c.missingTopics).toEqual([
+      { heading: "Pacer for Teams", pages: 2 },
+      { heading: "Pricing compared", pages: 2 },
+    ]);
+    const a = rankingAdvice({ page: OWN, comparison: c })!;
+    expect(a.evidence).toEqual(["above you: a.test, b.test and c.test"]);
+    expect(a.todo[0]).toStartWith("2 of the 7 results above you are roundups: “10 Best Step Challenge Apps” (a.test) and “Top Step Challenge Apps for Teams” (b.test).");
+    expect(a.todo[1]).toStartWith("A community thread ranks above you (reddit.com).");
+    // One store listing at position 6 is not enough to call it an app search.
+    expect(a.todo.join(" ")).not.toContain("App-store");
+    expect(a.todo[2]).toBe("Pages above you have sections /step-challenge-app doesn't: “Pacer for Teams” (2 of 3) and “Pricing compared” (2 of 3). Decide which belong on your page and add them.");
+    expect(a.todo.join(" ")).toContain("have about 500");
+    expect(a.todo.join(" ")).toContain("2 of the 3 pages above you have a comparison table");
+    expect(a.todo.join(" ")).toContain("3 of the 3 pages above you have an FAQ");
+
+    const insights = computeGscInsights({
+      snapshot: { ...fixture(), queries: { current: [{ key: "step challenge app", clicks: 0, impressions: 90, position: 19.1 }], previous: [{ key: "step challenge app", clicks: 2, impressions: 150, position: 9.7 }], currentComplete: true, previousComplete: true }, queryPages: [{ query: "step challenge app", page: OWN, clicks: 0, impressions: 90, position: 19.1 }], rankComparisons: { "step challenge app": c } },
+      brandName: "Ex",
+      trackedQuestions: [],
+    });
+    const d = insights.find((i) => i.kind === "dropped")!;
+    expect(d.todo.join(" ")).toContain("roundups");
+    expect(d.todo.join(" ")).not.toContain("see which results now sit above you");
+  });
+
+  test("reuses a comparison for a week, and one failed search doesn't lose the rest", async () => {
+    let calls = 0;
+    const counting = async (q: string) => {
+      calls++;
+      if (q === "broken") throw new Error("provider down");
+      return serp();
+    };
+    const now = new Date("2026-12-11T00:00:00Z");
+    const first = await compareQueries({ items: [{ query: "broken", page: OWN }, { query: "step challenge app", page: OWN }, { query: "third", page: OWN }], siteUrl: "sc-domain:example.com", serp: counting, fetchImpl, resolve, now });
+    expect(calls).toBe(2); // capped at two searches per sync
+    expect(Object.keys(first.comparisons)).toEqual(["step challenge app"]);
+    expect(first.warnings).toEqual(["ranking comparison: provider down"]);
+    const again = await compareQueries({ items: [{ query: "step challenge app", page: OWN }], siteUrl: "sc-domain:example.com", serp: counting, previous: first.comparisons, fetchImpl, resolve, now: new Date("2026-12-15T00:00:00Z") });
+    expect(calls).toBe(2);
+    expect(again.comparisons["step challenge app"]!.checkedAt).toBe(now.toISOString());
+    await compareQueries({ items: [{ query: "step challenge app", page: OWN }], siteUrl: "sc-domain:example.com", serp: counting, previous: first.comparisons, fetchImpl, resolve, now: new Date("2026-12-19T00:00:00Z") });
+    expect(calls).toBe(3);
+  });
+
+  test("the search-results provider is off without credentials and parses organic rows", async () => {
+    expect(dataforseoSerpProvider({})).toBeNull();
+    const fake = (async () =>
+      new Response(JSON.stringify({ tasks: [{ status_code: 20000, result: [{ items: [
+        { type: "paid", rank_group: 1, domain: "ad.test", url: "https://ad.test", title: "Ad" },
+        { type: "organic", rank_group: 1, domain: "a.test", url: "https://a.test/x", title: "A" },
+        { type: "organic", rank_group: 2, domain: "b.test", title: "no url" },
+        { type: "organic", rank_group: 3, domain: "google.com", url: "https://google.com/goto?url=abc", title: "Hidden", breadcrumb: "https://www.hidden.test › blog › post" },
+        { type: "organic", rank_group: 4, domain: "google.com", url: "https://google.com/goto?url=def", title: "No breadcrumb" },
+        { type: "organic", rank_group: 5, domain: "play.google.com", url: "https://play.google.com/store/apps/details?id=x", title: "Store" },
+      ] }] }] }))) as unknown as typeof fetch;
+    const provider = dataforseoSerpProvider({ DATAFORSEO_API_KEY: "x" }, fake)!;
+    expect(await provider("q")).toEqual([
+      { position: 1, url: "https://a.test/x", domain: "a.test", title: "A" },
+      // Google's redirect link: the site comes from the breadcrumb and the page is not fetched.
+      { position: 3, url: "https://www.hidden.test/", domain: "www.hidden.test", title: "Hidden", fetchable: false },
+      { position: 5, url: "https://play.google.com/store/apps/details?id=x", domain: "play.google.com", title: "Store" },
+    ]);
   });
 });

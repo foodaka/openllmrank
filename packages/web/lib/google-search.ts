@@ -23,6 +23,7 @@ import {
   type GscSite,
   type GscSnapshot,
   type GscStore,
+  type RankComparisons,
   type SyncResult,
 } from "@openllmrank/shared/gsc";
 import { reportLinkSecret } from "@openllmrank/shared/report-token";
@@ -210,6 +211,16 @@ export function supabaseGscStore(service: SupabaseClient): GscStore {
         .range(GSC_SNAPSHOTS_KEPT, GSC_SNAPSHOTS_KEPT + 100);
       const ids = (old ?? []).map((r: { id: string }) => r.id);
       if (ids.length > 0) await service.from("gsc_snapshots").delete().in("id", ids);
+    },
+    async loadRankComparisons(conn) {
+      const { data } = await service
+        .from("gsc_snapshots")
+        .select("comparisons:data->rankComparisons")
+        .eq("brand_id", conn.brand_id)
+        .order("synced_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      return ((data as { comparisons?: RankComparisons | null } | null)?.comparisons ?? null) as RankComparisons | null;
     },
     async updateConnection(conn, patch) {
       const { error } = await service
