@@ -8,11 +8,15 @@
 // with no check stored it falls back to the unverified wording.
 //
 // Fetching is plain HTTP, no JavaScript rendering: a page that builds its
-// title or H1 in the browser reads as "missing" here, so the insight copy
-// says "we couldn't find", not "isn't there", whenever the page looked empty.
+// title, H1, tables or FAQ in the browser reads as "missing" here, so the
+// insight copy says "we couldn't find", never "isn't there".
 
 import { lookup } from "node:dns/promises";
+import http from "node:http";
+import https from "node:https";
 import { isIP } from "node:net";
+import type { Readable } from "node:stream";
+import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import type { GscSnapshot, KeyedRow } from "./snapshot";
 
 export type PageFacts = {
@@ -54,6 +58,7 @@ export type PageChecks = {
 export const PAGE_CHECK_MAX_TARGETS = 14;
 export const PAGE_CHECK_HUBS = 5;
 const TIMEOUT_MS = 8_000;
+const DNS_TIMEOUT_MS = 4_000;
 const MAX_BYTES = 1_500_000;
 const MAX_REDIRECTS = 3;
 const USER_AGENT = "openllmrank-pagecheck/1.0 (+https://openllmrank.io)";
@@ -124,140 +129,417 @@ const defaultResolver: HostResolver = async (hostname) => {
  * A site owner controls their own DNS, so without this a property could
  * point our server at an internal address.
  */
-async function assertFetchable(url: URL, host: string | null, resolve: HostResolver): Promise<void> {
+async function assertFetchable(url: URL, host: string | null, resolve: HostResolver): Promise<string[]> {
   if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("not http(s)");
   if (url.username || url.password) throw new Error("credentials in URL");
   if (url.port && url.port !== "443" && url.port !== "80") throw new Error("non-standard port");
   if (host !== null && !onProperty(url, host)) throw new Error("outside the connected property");
-  const addrs = await resolve(url.hostname);
+  // The lookup can't be cancelled, so it gets its own limit.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const addrs = await Promise.race([
+    resolve(url.hostname),
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("lookup timed out")), DNS_TIMEOUT_MS);
+    }),
+  ]).finally(() => clearTimeout(timer));
   if (addrs.length === 0 || addrs.some(isPrivateAddress)) throw new Error("not a public address");
+  return addrs;
 }
 
 // ── HTML facts ─────────────────────────────────────────────────────────────
+//
+// Pages are untrusted and can be large, so nothing here runs a regular
+// expression over the whole document that could back off and rescan: the
+// page is cut into tags and text in one pass (indexOf only), and every fact
+// is read from that list. A page of unclosed tags costs the same as a
+// well-formed one.
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", mdash: "—", ndash: "–", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", hellip: "…" };
 
 function decode(text: string): string {
   return text
-    .replace(/&#x([0-9a-f]+);/gi, (_, h) => safeChar(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_, d) => safeChar(Number(d)))
-    .replace(/&([a-z]+);/gi, (m, n) => ENTITIES[n.toLowerCase()] ?? m);
+    .replace(/&#x([0-9a-f]{1,6});/gi, (_, h) => safeChar(parseInt(h, 16)))
+    .replace(/&#(\d{1,7});/g, (_, d) => safeChar(Number(d)))
+    .replace(/&([a-z]{2,8});/gi, (m, n) => ENTITIES[n.toLowerCase()] ?? m);
 }
 function safeChar(code: number): string {
-  return code > 31 && code < 0x10ffff ? String.fromCodePoint(code) : " ";
+  return code > 31 && code < 0x10ffff && !(code >= 0x7f && code <= 0x9f) ? String.fromCodePoint(code) : " ";
 }
-function text(html: string, max: number): string {
-  const t = decode(html.replace(/<[^>]*>/g, " ")).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
+/** Decoded, single-spaced text with control characters removed, capped. */
+function clean(raw: string, max: number): string {
+  const t = decode(raw).replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
   return t.length <= max ? t : t.slice(0, max);
+}
+
+/** 0 text, 1 opening tag, 2 closing tag. */
+type Tok = { k: 0; v: string } | { k: 1 | 2; name: string; attrs: string };
+
+const MAX_TOKENS = 250_000;
+/** Elements whose content is never page text. */
+const DROP = new Set(["script", "style", "noscript", "template", "svg"]);
+/** Site chrome, left out of the page's content (links inside it still count as links). */
+const CHROME = new Set(["nav", "footer", "aside", "form"]);
+
+function tokenize(html: string): Tok[] {
+  const out: Tok[] = [];
+  const n = html.length;
+  const closers = new Map<string, RegExp | null>();
+  let i = 0;
+  let gt = -1;
+  while (i < n && out.length < MAX_TOKENS) {
+    const lt = html.indexOf("<", i);
+    if (lt === -1) {
+      out.push({ k: 0, v: html.slice(i) });
+      break;
+    }
+    if (lt > i) out.push({ k: 0, v: html.slice(i, lt) });
+    if (html.startsWith("<!--", lt)) {
+      const end = html.indexOf("-->", lt + 4);
+      if (end === -1) break;
+      i = end + 3;
+      continue;
+    }
+    if (gt <= lt) {
+      gt = html.indexOf(">", lt + 1);
+      if (gt === -1) break;
+    }
+    const head = html.slice(lt + 1, lt + 34);
+    const m = /^(\/?)([a-zA-Z][a-zA-Z0-9-]*)/.exec(head);
+    if (!m) {
+      if (head[0] === "!" || head[0] === "?") {
+        i = gt + 1;
+      } else {
+        out.push({ k: 0, v: "<" });
+        i = lt + 1;
+      }
+      continue;
+    }
+    const name = m[2]!.toLowerCase();
+    const closing = m[1] === "/";
+    const attrs = closing ? "" : html.slice(lt + 1 + m[0].length, gt);
+    if (!closing && (DROP.has(name) || name === "title") && !attrs.trimEnd().endsWith("/")) {
+      // Skip to the element's end. An element that is never closed is
+      // treated as an ordinary tag, and its end is not searched for again.
+      let re = closers.get(name);
+      if (re === undefined) {
+        re = new RegExp(`</${name}\\b`, "gi");
+        closers.set(name, re);
+      }
+      if (re) {
+        re.lastIndex = gt + 1;
+        const c = re.exec(html);
+        if (!c) {
+          closers.set(name, null);
+        } else {
+          if (name === "title") out.push({ k: 1, name, attrs: "" }, { k: 0, v: html.slice(gt + 1, c.index) }, { k: 2, name, attrs: "" });
+          const end = html.indexOf(">", c.index);
+          if (end === -1) break;
+          gt = end;
+          i = end + 1;
+          continue;
+        }
+      }
+    }
+    out.push({ k: closing ? 2 : 1, name, attrs });
+    i = gt + 1;
+  }
+  return out;
+}
+
+/** For each opening chrome tag with a matching close, the index of that close; -1 otherwise. */
+function chromeSpans(toks: Tok[]): Int32Array {
+  const end = new Int32Array(toks.length).fill(-1);
+  const open: Record<string, number[]> = {};
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i]!;
+    if (t.k === 0 || !CHROME.has(t.name)) continue;
+    if (t.k === 1) (open[t.name] ??= []).push(i);
+    else {
+      const start = open[t.name]?.pop();
+      // A "chrome" element around most of the page (a form wrapping the
+      // whole document) is the page, not chrome.
+      if (start !== undefined && i - start <= toks.length * 0.5) end[start] = i;
+    }
+  }
+  return end;
+}
+
+function attr(attrs: string, name: "href" | "id" | "class"): string | null {
+  if (attrs.length > 4000) return null;
+  const m = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i").exec(attrs);
+  return m ? (m[1] ?? m[2] ?? m[3] ?? "") : null;
+}
+
+class Collector {
+  parts: string[] = [];
+  size = 0;
+  constructor(private max: number) {}
+  add(v: string) {
+    if (this.size >= this.max) return;
+    this.parts.push(v);
+    this.size += v.length + 1;
+  }
+}
+
+const TEXT_MAX = 300_000;
+const MAX_LINKS_READ = 20_000;
+const FAQ_HEADING = /\b(faqs?|frequently asked|common questions|questions)\b/i;
+
+type Read = Omit<PageFacts, "url" | "ok" | "status"> & PageContent;
+
+function readPage(html: string, pageUrl: string | null, targets: Set<string> | null): Read {
+  const toks = tokenize(html);
+  const chromeEnd = chromeSpans(toks);
+
+  // Title and links come from the whole page: a navigation link is still a link.
+  let title = "";
+  const links: PageFacts["links"] = [];
+  {
+    const self = pageUrl ? normalizePageUrl(pageUrl) : "";
+    const seen = new Set<string>();
+    let anchor: { to: string; text: Collector } | null = null;
+    let hrefs = 0;
+    const closeAnchor = () => {
+      if (!anchor) return;
+      const text = clean(anchor.text.parts.join(" "), 80);
+      // Keep each distinct anchor (a page often links the same target from
+      // its navigation and its body), a few per target.
+      const key = `${anchor.to} ${text.toLowerCase()}`;
+      if (!seen.has(key) && links.filter((l) => l.to === anchor!.to).length < 4) {
+        seen.add(key);
+        links.push({ to: anchor.to, text });
+      }
+      anchor = null;
+    };
+    for (let i = 0; i < toks.length; i++) {
+      const t = toks[i]!;
+      if (t.k === 0) {
+        anchor?.text.add(t.v);
+      } else if (t.name === "title" && t.k === 1 && !title) {
+        const next = toks[i + 1];
+        if (next && next.k === 0) title = clean(next.v.slice(0, 2000), 300);
+      } else if (t.name === "a" && pageUrl && targets) {
+        closeAnchor();
+        if (t.k === 1 && hrefs < MAX_LINKS_READ) {
+          const href = attr(t.attrs, "href");
+          if (href === null) continue;
+          hrefs++;
+          try {
+            const to = normalizePageUrl(new URL(decode(href), pageUrl).toString());
+            if (to !== self && targets.has(to)) anchor = { to, text: new Collector(400) };
+          } catch {
+            // not a URL
+          }
+        }
+      }
+    }
+    closeAnchor();
+  }
+
+  // Content: everything outside navigation, footers, sidebars and forms.
+  const body = new Collector(TEXT_MAX);
+  const h1: string[] = [];
+  const headings: string[] = [];
+  let capture: { name: string; text: Collector } | null = null;
+  let beforeH1 = -1;
+  let afterH1 = -1;
+  let tableDepth = 0;
+  let rows = 0;
+  let hasTable = false;
+  let questions = 0;
+  let faqMarker = false;
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i]!;
+    if (t.k === 0) {
+      body.add(t.v);
+      capture?.text.add(t.v);
+      continue;
+    }
+    if (t.name === "title") {
+      // The title's text is not page content.
+      if (t.k === 1 && toks[i + 1]?.k === 0) i++;
+      continue;
+    }
+    if (t.k === 1 && chromeEnd[i]! !== -1) {
+      i = chromeEnd[i]!;
+      continue;
+    }
+    if (t.k === 1) {
+      if (!faqMarker && t.attrs.length > 0) {
+        const id = attr(t.attrs, "id");
+        const cls = attr(t.attrs, "class");
+        if ((id && /^faqs?$/i.test(id)) || (cls && /(^|[\s_-])faqs?([\s_-]|$)/i.test(cls))) faqMarker = true;
+      }
+      if (t.name === "table") {
+        if (tableDepth === 0) rows = 0;
+        tableDepth++;
+      } else if (t.name === "tr" && tableDepth > 0) {
+        rows++;
+      } else if (!capture && (t.name === "h1" || t.name === "h2" || t.name === "h3" || t.name === "summary" || t.name === "dt" || t.name === "button")) {
+        capture = { name: t.name, text: new Collector(600) };
+        if (t.name === "h1" && beforeH1 === -1) beforeH1 = body.parts.length;
+      }
+      continue;
+    }
+    if (t.name === "table" && tableDepth > 0) {
+      tableDepth--;
+      // A real table has several rows; layout tables with one or two don't count.
+      if (tableDepth === 0 && rows >= 3) hasTable = true;
+    } else if (capture && t.name === capture.name) {
+      const text = clean(capture.text.parts.join(" "), capture.name === "h1" ? 300 : 120);
+      if (capture.name === "h1") {
+        if (text && h1.length < 3) h1.push(text);
+        if (afterH1 === -1) afterH1 = body.parts.length;
+      } else if (capture.name === "h2" || capture.name === "h3") {
+        if (text && headings.length < 80) headings.push(text);
+      } else if (text.endsWith("?")) {
+        questions++;
+      }
+      capture = null;
+    }
+  }
+  if (tableDepth > 0 && rows >= 3) hasTable = true;
+
+  const text = clean(body.parts.join(" "), TEXT_MAX);
+  let opening: string;
+  if (beforeH1 !== -1) {
+    const before = clean(body.parts.slice(Math.max(0, beforeH1 - 60), beforeH1).join(" "), 100_000).slice(-150);
+    const after = afterH1 === -1 ? "" : clean(body.parts.slice(afterH1, afterH1 + 200).join(" ").slice(0, 20_000), 500);
+    opening = `${before} ${after}`.trim();
+  } else {
+    opening = text.slice(0, 500);
+  }
+  const hasFaq =
+    /"@type"\s{0,8}:\s{0,8}\[?\s{0,8}"FAQPage"/i.test(html) ||
+    faqMarker ||
+    headings.filter((h) => h.endsWith("?")).length >= 3 ||
+    headings.some((h) => FAQ_HEADING.test(h)) ||
+    // Accordions: several summaries, definition terms or buttons that are questions.
+    questions >= 3;
+  return { title, h1, opening, links, words: text ? text.split(" ").length : 0, hasTable, hasFaq, headings, text };
 }
 
 /** Pull the facts the insights need out of a page's HTML. Exported for tests. */
 export function extractPageFacts(html: string, pageUrl: string, targets: Set<string>): Omit<PageFacts, "url" | "ok" | "status"> {
-  const title = text(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "", 300);
-  const body = html
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(script|style|noscript|svg|template|head)\b[\s\S]*?<\/\1>/gi, " ");
-  // Links are read before navigation is stripped: a nav link is still a link.
-  const links: PageFacts["links"] = [];
-  const self = normalizePageUrl(pageUrl);
-  const seen = new Set<string>();
-  for (const m of body.matchAll(/<a\b[^>]*?href\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a>/gi)) {
-    let to: string;
-    try {
-      to = normalizePageUrl(new URL(decode(m[1] ?? m[2] ?? ""), pageUrl).toString());
-    } catch {
-      continue;
-    }
-    if (to === self || !targets.has(to)) continue;
-    const anchor = text(m[3] ?? "", 80);
-    // Keep each distinct anchor (a page often links the same target from its
-    // navigation and its body), a few per target.
-    const key = `${to} ${anchor.toLowerCase()}`;
-    if (seen.has(key) || links.filter((l) => l.to === to).length >= 4) continue;
-    seen.add(key);
-    links.push({ to, text: anchor });
-  }
-
-  const content = body.replace(/<(nav|header|footer|aside|form)\b[\s\S]*?<\/\1>/gi, " ");
-  const h1 = [...content.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)].map((m) => text(m[1] ?? "", 300)).filter(Boolean).slice(0, 3);
-  const first = /<h1\b[^>]*>[\s\S]*?<\/h1>/i.exec(content);
-  let opening: string;
-  if (first) {
-    const before = text(content.slice(0, first.index), 100_000).slice(-150);
-    const after = text(content.slice(first.index + first[0].length, first.index + first[0].length + 20_000), 500);
-    opening = `${before} ${after}`.trim();
-  } else {
-    opening = text(content.slice(0, 20_000), 500);
-  }
-  const c = extractPageContent(html);
-  return { title, h1, opening, links, words: c.words, hasTable: c.hasTable, hasFaq: c.hasFaq };
+  const r = readPage(html, pageUrl, targets);
+  return { title: r.title, h1: r.h1, opening: r.opening, links: r.links, words: r.words, hasTable: r.hasTable, hasFaq: r.hasFaq };
 }
 
 /** Headings, length and structure of a page's main content. Exported for tests. */
 export function extractPageContent(html: string): PageContent {
-  const faqSchema = /"@type"\s*:\s*"FAQPage"/i.test(html);
-  const content = html
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(script|style|noscript|svg|template|head|nav|header|footer|aside|form)\b[\s\S]*?<\/\1>/gi, " ");
-  const headings = [...content.matchAll(/<h[23]\b[^>]*>([\s\S]*?)<\/h[23]>/gi)]
-    .map((m) => text(m[1] ?? "", 120))
-    .filter(Boolean)
-    .slice(0, 80);
-  const body = text(content, 60_000);
-  const questions = headings.filter((h) => h.endsWith("?")).length;
-  return {
-    words: body ? body.split(" ").length : 0,
-    headings,
-    // A real table has several rows; layout tables with one or two don't count.
-    hasTable: [...content.matchAll(/<table\b[\s\S]*?<\/table>/gi)].some((t) => (t[0].match(/<tr\b/gi) ?? []).length >= 3),
-    hasFaq:
-      faqSchema ||
-      questions >= 3 ||
-      headings.some((h) => /\b(faqs?|frequently asked)\b/i.test(h)) ||
-      /\bid\s*=\s*["']faqs?["']/i.test(content) ||
-      // Accordions: several <details> whose summary is a question.
-      [...content.matchAll(/<summary\b[^>]*>([\s\S]*?)<\/summary>/gi)].filter((m) => text(m[1] ?? "", 200).endsWith("?")).length >= 3 ||
-      [...content.matchAll(/<dt\b[^>]*>([\s\S]*?)<\/dt>/gi)].filter((m) => text(m[1] ?? "", 200).endsWith("?")).length >= 3,
-    text: body,
-  };
+  const r = readPage(html, null, null);
+  return { words: r.words, headings: r.headings, hasTable: r.hasTable, hasFaq: r.hasFaq, text: r.text };
+}
+
+/** The page's title, read the same way as everything else. */
+export function extractTitle(html: string): string {
+  return readPage(html.slice(0, 200_000), null, null).title;
 }
 
 // ── Fetching ───────────────────────────────────────────────────────────────
 
+type Raw = { status: number; location: string | null; type: string; body: string | null };
+
+/**
+ * GET over a connection that can only go to `address`: the address that was
+ * just checked. Without this the name would be resolved a second time when
+ * connecting, and a site owner could answer the check with a public address
+ * and the connection with an internal one.
+ */
+function pinnedGet(url: URL, address: string, headers: Record<string, string>, signal: AbortSignal, wantBody: (status: number, type: string) => boolean): Promise<Raw> {
+  return new Promise((resolve, reject) => {
+    const family = isIP(address);
+    const lookup = (_host: string, opts: unknown, cb: (...a: unknown[]) => void) => {
+      const all = typeof opts === "object" && opts !== null && (opts as { all?: boolean }).all;
+      if (all) cb(null, [{ address, family }]);
+      else cb(null, address, family);
+    };
+    const req = (url.protocol === "https:" ? https : http).request(
+      {
+        protocol: url.protocol,
+        hostname: url.hostname,
+        port: url.port || (url.protocol === "https:" ? 443 : 80),
+        path: `${url.pathname}${url.search}`,
+        method: "GET",
+        headers: { ...headers, "accept-encoding": "gzip, br" },
+        lookup: lookup as never,
+        agent: false,
+        signal,
+      },
+      (res) => {
+        const status = res.statusCode ?? 0;
+        const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? null;
+        const type = one(res.headers["content-type"]) ?? "";
+        const base = { status, location: one(res.headers.location), type };
+        if (!wantBody(status, type)) {
+          res.resume();
+          req.destroy();
+          resolve({ ...base, body: null });
+          return;
+        }
+        const enc = (one(res.headers["content-encoding"]) ?? "").toLowerCase();
+        const stream: Readable = enc.includes("br") ? res.pipe(createBrotliDecompress()) : enc.includes("gzip") ? res.pipe(createGunzip()) : enc.includes("deflate") ? res.pipe(createInflate()) : res;
+        const chunks: Buffer[] = [];
+        let size = 0;
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          resolve({ ...base, body: new TextDecoder().decode(Buffer.concat(chunks).subarray(0, MAX_BYTES)) });
+          req.destroy();
+        };
+        stream.on("data", (c: Buffer) => {
+          chunks.push(c);
+          size += c.length;
+          if (size >= MAX_BYTES) finish();
+        });
+        stream.on("end", finish);
+        stream.on("error", finish);
+        res.on("error", finish);
+      },
+    );
+    req.on("error", reject);
+    req.end();
+  });
+}
+
 /**
  * Guarded GET of one HTML page. Returns the HTML and the final URL, or null
  * with the last status when it can't be fetched. host null allows any
- * public site.
+ * public site. With no fetchImpl (production) each request is pinned to the
+ * address that passed the check; a fetchImpl is for tests.
  */
 export async function fetchHtml(
   url: string,
   host: string | null,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl?: typeof fetch,
   resolve: HostResolver = defaultResolver,
   kind: "html" | "xml" = "html",
 ): Promise<{ html: string | null; status: number; finalUrl: string }> {
   const none = (status: number) => ({ html: null, status, finalUrl: url });
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  const headers = { "user-agent": USER_AGENT, accept: kind === "xml" ? "application/xml,text/xml" : "text/html,application/xhtml+xml" };
+  const typeOk = (type: string) => (kind === "xml" ? /xml|text\/plain/i : /text\/html|application\/xhtml/i).test(type);
   try {
     let current = new URL(url);
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      await assertFetchable(current, host, resolve);
-      const res = await fetchImpl(current.toString(), {
-        headers: { "user-agent": USER_AGENT, accept: kind === "xml" ? "application/xml,text/xml" : "text/html,application/xhtml+xml" },
-        redirect: "manual",
-        signal: ctrl.signal,
-      });
-      if (res.status >= 300 && res.status < 400) {
-        const loc = res.headers.get("location");
-        if (!loc) return none(res.status);
-        current = new URL(loc, current);
+      const addresses = await assertFetchable(current, host, resolve);
+      let raw: Raw;
+      if (fetchImpl) {
+        const res = await fetchImpl(current.toString(), { headers, redirect: "manual", signal: ctrl.signal });
+        const type = res.headers.get("content-type") ?? "";
+        raw = { status: res.status, location: res.headers.get("location"), type, body: res.ok && typeOk(type) ? await readCapped(res) : null };
+      } else {
+        raw = await pinnedGet(current, addresses[0]!, headers, ctrl.signal, (status, type) => status >= 200 && status < 300 && typeOk(type));
+      }
+      if (raw.status >= 300 && raw.status < 400) {
+        if (!raw.location) return none(raw.status);
+        current = new URL(raw.location, current);
         continue;
       }
-      if (!res.ok) return none(res.status);
-      const type = res.headers.get("content-type") ?? "";
-      if (!(kind === "xml" ? /xml|text\/plain/i : /text\/html|application\/xhtml/i).test(type)) return none(res.status);
-      return { html: await readCapped(res), status: res.status, finalUrl: current.toString() };
+      if (raw.body === null) return none(raw.status);
+      return { html: raw.body, status: raw.status, finalUrl: current.toString() };
     }
     return none(0);
   } catch {
@@ -267,7 +549,7 @@ export async function fetchHtml(
   }
 }
 
-async function fetchPage(url: string, host: string, targets: Set<string>, fetchImpl: typeof fetch, resolve: HostResolver): Promise<PageFacts> {
+async function fetchPage(url: string, host: string, targets: Set<string>, fetchImpl: typeof fetch | undefined, resolve: HostResolver): Promise<PageFacts> {
   const r = await fetchHtml(url, host, fetchImpl, resolve);
   if (r.html === null) return { url, ok: false, status: r.status, title: "", h1: [], opening: "", links: [] };
   return { url, ok: true, status: r.status, ...extractPageFacts(r.html, r.finalUrl, targets) };
@@ -314,7 +596,7 @@ export async function checkPages(args: {
   const urls = [...new Map([...targets, ...hubs].map((u) => [normalizePageUrl(u), u])).values()];
 
   const pages: PageChecks["pages"] = {};
-  const fetchImpl = args.fetchImpl ?? fetch;
+  const fetchImpl = args.fetchImpl;
   const resolve = args.resolve ?? defaultResolver;
   for (let i = 0; i < urls.length; i += 5) {
     const batch = urls.slice(i, i + 5);
