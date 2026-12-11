@@ -232,6 +232,8 @@ const KIND_LABEL: Record<string, string> = {
   ai_absorbed: "Shown in Google's AI answers",
   declining: "Losing ground",
   untracked: "Searches you don't track",
+  winnable: "Searches you can win",
+  needs_links: "Needs links, not rewording",
 };
 
 function Insights({ brandId, insights, trackedPrompts, maxTracked }: { brandId: string; insights: GooglePageData["insights"]; trackedPrompts: string[]; maxTracked: number }) {
@@ -531,10 +533,22 @@ function AnswerText({ text: raw }: { text: string }) {
     <>
       {blocks.map((b, i) => {
         const lines = b.split("\n");
-        if (lines.every((l) => /^\s*([-*]|\d+\.)\s+/.test(l))) {
-          return <ul key={i}>{lines.map((l, j) => <li key={j}>{inline(l.replace(/^\s*([-*]|\d+\.)\s+/, ""))}</li>)}</ul>;
+        // A lead-in line followed by bullets ("Do this first:" then "- ...")
+        // is a paragraph and a list, not one run-together paragraph.
+        const isBullet = (l: string) => /^\s*([-*]|\d+\.)\s+/.test(l);
+        const runs: { bullets: boolean; lines: string[] }[] = [];
+        for (const l of lines) {
+          const last = runs[runs.length - 1];
+          if (last && last.bullets === isBullet(l)) last.lines.push(l);
+          else runs.push({ bullets: isBullet(l), lines: [l] });
         }
-        return <p key={i}>{inline(b)}</p>;
+        return runs.map((r, k) =>
+          r.bullets ? (
+            <ul key={`${i}-${k}`}>{r.lines.map((l, j) => <li key={j}>{inline(l.replace(/^\s*([-*]|\d+\.)\s+/, ""))}</li>)}</ul>
+          ) : (
+            <p key={`${i}-${k}`}>{inline(r.lines.join("\n"))}</p>
+          ),
+        );
       })}
     </>
   );
