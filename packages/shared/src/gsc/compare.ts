@@ -26,6 +26,12 @@ export type SerpResult = {
   title: string;
   /** False when url is not the page's real address and must not be fetched. Default true. */
   fetchable?: boolean;
+  /**
+   * For a result whose address is hidden: the start of its last path
+   * segment, read from the breadcrumb ("master-your-step-chall"). Enough to
+   * find the page in the site's sitemap.
+   */
+  pathHint?: string;
 };
 
 export type ResultKind = "roundup" | "store" | "community" | "page";
@@ -84,6 +90,43 @@ export function isRoundupTitle(title: string): boolean {
 
 const STORES = ["play.google.com", "apps.apple.com", "chromewebstore.google.com", "appbrain.com", "apkpure.com", "microsoft.com/store"];
 const COMMUNITY = ["facebook.com", "reddit.com", "quora.com", "youtube.com", "x.com", "twitter.com", "linkedin.com", "tiktok.com", "instagram.com", "pinterest.com"];
+
+const SITEMAP_CHILDREN = 4;
+
+/**
+ * Find a hidden result's real address in its site's sitemap: the one URL
+ * whose path has a segment starting with the hint. Null unless exactly one
+ * page matches, so a guess is never fetched and compared.
+ */
+export async function resolveHiddenUrl(args: {
+  domain: string;
+  pathHint: string;
+  fetchImpl?: typeof fetch;
+  resolve?: HostResolver;
+}): Promise<string | null> {
+  const host = args.domain.toLowerCase().replace(/^www\./, "");
+  const hint = args.pathHint.toLowerCase();
+  if (hint.length < 8) return null;
+  const get = async (url: string) => (await fetchHtml(url, host, args.fetchImpl, args.resolve, "xml")).html ?? "";
+  const locs = (xml: string) => [...xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)].map((m) => m[1]!.replace(/&amp;/g, "&"));
+  let xml = await get(`https://${host}/sitemap.xml`);
+  if (!xml) xml = await get(`https://www.${host}/sitemap.xml`);
+  if (!xml) return null;
+  let urls = locs(xml);
+  if (/<sitemapindex/i.test(xml)) {
+    urls = (await Promise.all(urls.slice(0, SITEMAP_CHILDREN).map(get))).flatMap(locs);
+  }
+  const matches = new Set<string>();
+  for (const u of urls) {
+    try {
+      const parsed = new URL(u);
+      if (parsed.pathname.split("/").some((seg) => seg.toLowerCase().startsWith(hint))) matches.add(`${parsed.origin}${parsed.pathname}`);
+    } catch {
+      // not a URL
+    }
+  }
+  return matches.size === 1 ? [...matches][0]! : null;
+}
 
 /** What kind of result this is, from its site and title. */
 export function resultKind(domain: string, title: string): ResultKind {
@@ -163,16 +206,23 @@ export async function compareWithRanking(args: {
   const kinds = picked.map((r) => resultKind(r.domain, r.title));
   // Only read pages whose content can be compared with a web page: not
   // store listings or threads, and not results whose address Google hid.
-  const readable = new Set(
-    picked
-      .map((r, i) => ({ r, i }))
-      .filter(({ r, i }) => r.fetchable !== false && (kinds[i] === "page" || kinds[i] === "roundup"))
-      .slice(0, COMPARE_MAX_READ)
-      .map(({ i }) => i),
+  // A hidden address is looked up in the site's sitemap first.
+  const candidates = picked
+    .map((r, i) => ({ r, i }))
+    .filter(({ r, i }) => (r.fetchable !== false || r.pathHint) && (kinds[i] === "page" || kinds[i] === "roundup"))
+    .slice(0, COMPARE_MAX_READ);
+  const addresses = new Map<number, string>();
+  await Promise.all(
+    candidates.map(async ({ r, i }) => {
+      const url = r.fetchable !== false
+        ? r.url
+        : await resolveHiddenUrl({ domain: r.domain, pathHint: r.pathHint!, fetchImpl: args.fetchImpl, resolve: args.resolve }).catch(() => null);
+      if (url) addresses.set(i, url);
+    }),
   );
   const [ownPage, ...pages] = await Promise.all([
     fetchHtml(args.ownUrl, host, args.fetchImpl, args.resolve),
-    ...picked.map((r, i) => (readable.has(i) ? fetchHtml(r.url, null, args.fetchImpl, args.resolve) : Promise.resolve(null))),
+    ...picked.map((_, i) => (addresses.has(i) ? fetchHtml(addresses.get(i)!, null, args.fetchImpl, args.resolve) : Promise.resolve(null))),
   ]);
   const ownContent = ownPage!.html === null ? null : extractPageContent(ownPage!.html);
   const contents = pages.map((p) => (!p || p.html === null ? null : extractPageContent(p.html)));
@@ -189,7 +239,7 @@ export async function compareWithRanking(args: {
       hasFaq: ownContent?.hasFaq ?? false,
     },
     above: picked.map((r, i) => ({
-      url: r.url,
+      url: addresses.get(i) ?? r.url,
       domain: cleanQuery(r.domain.toLowerCase().replace(/^www\./, ""), 80),
       title: cleanQuery(r.title, 120),
       position: r.position,
@@ -300,7 +350,10 @@ export function dataforseoSerpProvider(
       if (/(^|\.)google\.com$/i.test(domain) && !/^(play|chromewebstore|support|developers|cloud|workspace)\./i.test(domain)) {
         const site = breadcrumb?.match(/^https?:\/\/([a-z0-9.-]+)/i)?.[1];
         if (!site) continue;
-        out.push({ position: rank_group, url: `https://${site}/`, domain: site, title: title ?? "", fetchable: false });
+        // "https://x.com › blog › my-post-about-thi..." ends in the start of the page's slug.
+        const last = breadcrumb!.split("›").pop()!.trim().replace(/(\.{3}|…)$/, "");
+        const pathHint = /^[a-z0-9]+(-[a-z0-9]+)+$/i.test(last) && last.length >= 8 ? last.toLowerCase() : undefined;
+        out.push({ position: rank_group, url: `https://${site}/`, domain: site, title: title ?? "", fetchable: false, ...(pathHint ? { pathHint } : {}) });
         continue;
       }
       out.push({ position: rank_group, url, domain, title: title ?? "" });

@@ -37,6 +37,7 @@ import {
   extractPageContent,
   isRoundupTitle,
   rankingAdvice,
+  resolveHiddenUrl,
   resultKind,
   droppedQueries,
   extractPageFacts,
@@ -568,9 +569,12 @@ describe("comparison with the pages ranking above", () => {
     // One store listing at position 6 is not enough to call it an app search.
     expect(a.todo.join(" ")).not.toContain("App-store");
     expect(a.todo[2]).toBe("Pages above you have sections /step-challenge-app doesn't: “Pacer for Teams” (2 of 3) and “Pricing compared” (2 of 3). Decide which belong on your page and add them.");
-    expect(a.todo.join(" ")).toContain("have about 500");
-    expect(a.todo.join(" ")).toContain("2 of the 3 pages above you have a comparison table");
-    expect(a.todo.join(" ")).toContain("3 of the 3 pages above you have an FAQ");
+    expect(a.todo.join(" ")).toContain("the pages we read above it have about 500");
+    expect(a.todo.join(" ")).toContain("2 of the 3 pages we read above you have a comparison table and /step-challenge-app doesn't");
+    expect(a.todo.join(" ")).toContain("3 of the 3 pages we read above you have an FAQ");
+    // With one readable page, it is named.
+    const one = rankingAdvice({ page: OWN, comparison: { ...c, above: c.above.slice(0, 1), missingTopics: [] } })!;
+    expect(one.todo.join(" ")).toContain("a.test, which ranks above you, has a comparison table and /step-challenge-app doesn't. Add one.");
 
     const insights = computeGscInsights({
       snapshot: { ...fixture(), queries: { current: [{ key: "step challenge app", clicks: 0, impressions: 90, position: 19.1 }], previous: [{ key: "step challenge app", clicks: 2, impressions: 150, position: 9.7 }], currentComplete: true, previousComplete: true }, queryPages: [{ query: "step challenge app", page: OWN, clicks: 0, impressions: 90, position: 19.1 }], rankComparisons: { "step challenge app": c } },
@@ -601,6 +605,31 @@ describe("comparison with the pages ranking above", () => {
     expect(calls).toBe(3);
   });
 
+  test("a hidden address is found in the site's sitemap, only when exactly one page matches", async () => {
+    const map: Record<string, [string, string]> = {
+      "https://hidden.test/sitemap.xml": ["application/xml", `<sitemapindex><sitemap><loc>https://hidden.test/posts.xml</loc></sitemap><sitemap><loc>https://elsewhere.test/x.xml</loc></sitemap></sitemapindex>`],
+      "https://hidden.test/posts.xml": ["text/xml", `<urlset><url><loc>https://hidden.test/blog/master-your-step-challenge/</loc></url><url><loc>https://hidden.test/blog/two-pages-a</loc></url><url><loc>https://hidden.test/blog/two-pages-b</loc></url></urlset>`],
+      "https://hidden.test/blog/master-your-step-challenge/": ["text/html", page(["Pacer for Teams", "Pricing compared"])],
+    };
+    const calls: string[] = [];
+    const f = (async (url: string) => {
+      calls.push(url);
+      return map[url] ? new Response(map[url]![1], { headers: { "content-type": map[url]![0] } }) : new Response("", { status: 404 });
+    }) as unknown as typeof fetch;
+    expect(await resolveHiddenUrl({ domain: "www.hidden.test", pathHint: "master-your-step-chall", fetchImpl: f, resolve })).toBe("https://hidden.test/blog/master-your-step-challenge/");
+    expect(await resolveHiddenUrl({ domain: "hidden.test", pathHint: "two-pages", fetchImpl: f, resolve })).toBeNull();
+    expect(await resolveHiddenUrl({ domain: "hidden.test", pathHint: "short", fetchImpl: f, resolve })).toBeNull();
+    // A sitemap on another site is never requested.
+    expect(calls.some((c) => c.includes("elsewhere.test"))).toBe(false);
+
+    const c = (await compareWithRanking({
+      query: "step challenge app", ownUrl: OWN, siteUrl: "sc-domain:example.com", resolve,
+      serp: async () => [{ position: 1, url: "https://hidden.test/", domain: "hidden.test", title: "Master Your Step Challenge", fetchable: false, pathHint: "master-your-step-chall" }],
+      fetchImpl: (async (url: string) => (url === OWN ? new Response(site[OWN], { headers: { "content-type": "text/html" } }) : f(url))) as unknown as typeof fetch,
+    }))!;
+    expect(c.above[0]).toMatchObject({ url: "https://hidden.test/blog/master-your-step-challenge/", ok: true });
+  });
+
   test("the search-results provider is off without credentials and parses organic rows", async () => {
     expect(dataforseoSerpProvider({})).toBeNull();
     const fake = (async () =>
@@ -608,7 +637,7 @@ describe("comparison with the pages ranking above", () => {
         { type: "paid", rank_group: 1, domain: "ad.test", url: "https://ad.test", title: "Ad" },
         { type: "organic", rank_group: 1, domain: "a.test", url: "https://a.test/x", title: "A" },
         { type: "organic", rank_group: 2, domain: "b.test", title: "no url" },
-        { type: "organic", rank_group: 3, domain: "google.com", url: "https://google.com/goto?url=abc", title: "Hidden", breadcrumb: "https://www.hidden.test › blog › post" },
+        { type: "organic", rank_group: 3, domain: "google.com", url: "https://google.com/goto?url=abc", title: "Hidden", breadcrumb: "https://www.hidden.test › Blog › master-your-step-chall..." },
         { type: "organic", rank_group: 4, domain: "google.com", url: "https://google.com/goto?url=def", title: "No breadcrumb" },
         { type: "organic", rank_group: 5, domain: "play.google.com", url: "https://play.google.com/store/apps/details?id=x", title: "Store" },
       ] }] }] }))) as unknown as typeof fetch;
@@ -616,7 +645,7 @@ describe("comparison with the pages ranking above", () => {
     expect(await provider("q")).toEqual([
       { position: 1, url: "https://a.test/x", domain: "a.test", title: "A" },
       // Google's redirect link: the site comes from the breadcrumb and the page is not fetched.
-      { position: 3, url: "https://www.hidden.test/", domain: "www.hidden.test", title: "Hidden", fetchable: false },
+      { position: 3, url: "https://www.hidden.test/", domain: "www.hidden.test", title: "Hidden", fetchable: false, pathHint: "master-your-step-chall" },
       { position: 5, url: "https://play.google.com/store/apps/details?id=x", domain: "play.google.com", title: "Store" },
     ]);
   });

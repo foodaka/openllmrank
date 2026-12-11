@@ -227,6 +227,7 @@ export async function fetchHtml(
   host: string | null,
   fetchImpl: typeof fetch = fetch,
   resolve: HostResolver = defaultResolver,
+  kind: "html" | "xml" = "html",
 ): Promise<{ html: string | null; status: number; finalUrl: string }> {
   const none = (status: number) => ({ html: null, status, finalUrl: url });
   const ctrl = new AbortController();
@@ -236,7 +237,7 @@ export async function fetchHtml(
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       await assertFetchable(current, host, resolve);
       const res = await fetchImpl(current.toString(), {
-        headers: { "user-agent": USER_AGENT, accept: "text/html,application/xhtml+xml" },
+        headers: { "user-agent": USER_AGENT, accept: kind === "xml" ? "application/xml,text/xml" : "text/html,application/xhtml+xml" },
         redirect: "manual",
         signal: ctrl.signal,
       });
@@ -247,7 +248,8 @@ export async function fetchHtml(
         continue;
       }
       if (!res.ok) return none(res.status);
-      if (!/text\/html|application\/xhtml/i.test(res.headers.get("content-type") ?? "")) return none(res.status);
+      const type = res.headers.get("content-type") ?? "";
+      if (!(kind === "xml" ? /xml|text\/plain/i : /text\/html|application\/xhtml/i).test(type)) return none(res.status);
       return { html: await readCapped(res), status: res.status, finalUrl: current.toString() };
     }
     return none(0);

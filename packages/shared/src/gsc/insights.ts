@@ -279,22 +279,25 @@ export function rankingAdvice(args: { page: string; comparison: RankComparison |
   if (community.length > 0) {
     todo.push(`${community.length === 1 ? "A community thread ranks" : `${community.length} community threads rank`} above you (${named(community)}). Answer in ${community.length === 1 ? "it" : "them"} where it's useful: these get read and cited.`);
   }
-  if (c.own.ok && read.length >= 2) {
-    if (c.missingTopics.length > 0) {
+  if (c.own.ok && read.length >= 1) {
+    // "3 of the 4 pages above you have", or the one page by name.
+    const who = (k: number, has: string) =>
+      read.length === 1 ? `${read[0]!.domain}, which ranks above you, has ${has}` : `${k} of the ${read.length} pages we read above you have ${has}`;
+    if (read.length >= 2 && c.missingTopics.length > 0) {
       const topics = c.missingTopics.slice(0, 4).map((t) => `“${t.heading}” (${t.pages} of ${read.length})`);
       todo.push(`Pages above you have sections ${page} doesn't: ${list(topics)}. Decide which belong on your page and add them.`);
     }
     const typical = median(read.map((p) => p.words));
     if (typical >= 300 && c.own.words < typical * 0.6) {
-      todo.push(`${page} has about ${fmt(roundTo(c.own.words, 50))} words; the pages above it have about ${fmt(roundTo(typical, 50))}. Add depth where they go further.`);
+      todo.push(`${page} has about ${fmt(roundTo(c.own.words, 50))} words; ${read.length === 1 ? `${read[0]!.domain}, which ranks above you, has` : "the pages we read above it have"} about ${fmt(roundTo(typical, 50))}. Add depth where they go further.`);
     }
     const tables = read.filter((p) => p.hasTable).length;
     if (!c.own.hasTable && tables * 2 >= read.length) {
-      todo.push(`${tables} of the ${read.length} pages above you have a comparison table and ${page} doesn't. Add one.`);
+      todo.push(`${who(tables, "a comparison table")} and ${page} doesn't. Add one.`);
     }
     const faqs = read.filter((p) => p.hasFaq).length;
     if (!c.own.hasFaq && faqs * 2 >= read.length) {
-      todo.push(`${faqs} of the ${read.length} pages above you have an FAQ and ${page} doesn't. Add one.`);
+      todo.push(`${who(faqs, "an FAQ")} and ${page} doesn't. Add one.`);
     }
     if (todo.length === 0 && read.length >= 3) {
       todo.push(`We compared ${page} with ${read.length} pages above it (${named(read)}) and found no gap in sections, length, tables or FAQs. The difference is more likely who links to them.`);
