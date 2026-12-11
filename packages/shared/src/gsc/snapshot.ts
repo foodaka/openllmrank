@@ -6,6 +6,8 @@
 // one shape. Rows are capped before storage (biggest by impressions), but
 // fetched with a large row limit first so low-click rows are not lost.
 
+import type { RankComparisons } from "./compare";
+import type { PageChecks } from "./page-check";
 import { GscClient, GscError, GSC_MAX_ROW_LIMIT, type GscRow } from "./client";
 import {
   GSC_GENERATIVE_AI_START,
@@ -60,6 +62,24 @@ export type GscSnapshot = {
   emerging: { query: string; clicks: number; impressions: number }[];
   /** Non-fatal problems (e.g. a part Google would not serve). */
   warnings: string[];
+  /**
+   * Live-page facts for the pages the insights are about, fetched after the
+   * Search Console data. Absent on snapshots stored before this existed and
+   * when the check was skipped or failed.
+   */
+  pageChecks?: PageChecks | null;
+  /**
+   * For the top flagged searches: the pages ranking above the customer's
+   * and what they have that it doesn't. Keyed by search. Absent when no
+   * search-results provider is configured.
+   */
+  rankComparisons?: RankComparisons | null;
+  /**
+   * The country with the most impressions in the current window, as Search
+   * Console's lowercase ISO-3 code ("usa"). The ranking comparison looks up
+   * Google's results for this country.
+   */
+  topCountry?: string | null;
 };
 
 function metricOf(rows: { clicks: number; impressions: number; position?: number | null }[]): Metric {
@@ -218,9 +238,14 @@ export async function fetchGscSnapshot(args: {
     emergingCandidates = confirmed;
   }
 
+  const countries = await optional("top country", warnings, () =>
+    client.query(siteUrl, { ...web, ...dates(current), dimensions: ["country"], rowLimit: 25 }));
+  const topCountry = [...(countries ?? [])].sort((a, b) => b.impressions - a.impressions)[0]?.keys[0]?.toLowerCase() ?? null;
+
   return {
     version: SNAPSHOT_VERSION,
     siteUrl,
+    topCountry,
     fetchedAt: now.toISOString(),
     window: { current, previous, days: SNAPSHOT_WINDOW_DAYS },
     daily,

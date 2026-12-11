@@ -226,6 +226,7 @@ function TrendChart({ data, windowStart }: { data: GooglePageData["daily"]; wind
 
 const KIND_LABEL: Record<string, string> = {
   striking: "Almost on page one",
+  dropped: "Lost ranking",
   ai_gap: "Ranks on Google, AI cites a rival",
   ai_absorbed: "Shown in Google's AI answers",
   declining: "Losing ground",

@@ -30,6 +30,22 @@ import {
   whatMoved,
   windowEnding,
   type GscSnapshot,
+  checkPages,
+  compareQueries,
+  confirmHiddenPage,
+  compareWithRanking,
+  dataforseoSerpProvider,
+  extractPageContent,
+  isRoundupTitle,
+  rankingAdvice,
+  serpMarket,
+  resolveHiddenUrl,
+  resultKind,
+  droppedQueries,
+  extractPageFacts,
+  isPrivateAddress,
+  onPageAdvice,
+  pageCheckTargets,
 } from "../src/gsc";
 
 describe("flag", () => {
@@ -393,5 +409,289 @@ describe("starting a brand from Search Console", () => {
   test("the add-brand flow's OAuth state round-trips", () => {
     const state = { brandId: NEW_BRAND_STATE, userId: "u1", nonce: "n", exp: Math.floor(Date.now() / 1000) + 60 };
     expect(decodeState(encodeState(state, "secret"), "secret")?.brandId).toBe("new");
+  });
+});
+
+describe("lost ranking and live-page checks", () => {
+  const PAGE = "https://www.example.com/step-challenge-app";
+  function snap(): GscSnapshot {
+    const s = fixture();
+    s.siteUrl = "sc-domain:example.com";
+    s.queries.current = [
+      { key: "step challenge app", clicks: 0, impressions: 90, position: 19.1 },
+      { key: "steps calculator", clicks: 4, impressions: 400, position: 12 },
+      { key: "small sample", clicks: 0, impressions: 4, position: 30 },
+    ];
+    s.queries.previous = [
+      { key: "step challenge app", clicks: 2, impressions: 150, position: 9.7 },
+      { key: "steps calculator", clicks: 4, impressions: 380, position: 11.5 },
+      { key: "small sample", clicks: 0, impressions: 60, position: 5 },
+    ];
+    s.pages.current = [
+      { key: PAGE, clicks: 43, impressions: 2188, position: 11.9 },
+      { key: "https://www.example.com/", clicks: 16, impressions: 396, position: 5.8 },
+      { key: "https://www.example.com/calculator", clicks: 12, impressions: 23754, position: 10.3 },
+    ];
+    s.queryPages = [
+      { query: "step challenge app", page: PAGE, clicks: 0, impressions: 90, position: 19.1 },
+      { query: "steps calculator", page: "https://www.example.com/calculator", clicks: 4, impressions: 400, position: 12 },
+    ];
+    return s;
+  }
+  const HTML = `<html><head><title>Step Challenge App for Friends &amp; Groups | Ex</title><script>var h1="<h1>no</h1>"</script></head>
+    <body><nav><a href="/calculator">Calc</a></nav><main><p>Free step challenge app</p>
+    <h1>The step challenge <em>app</em> for groups</h1><p>Create a private step challenge in the app.</p></main></body></html>`;
+
+  test("a query that fell is reported as dropped, not as an opportunity", () => {
+    const rows = droppedQueries(snap(), "Ex");
+    // Steady queries and ones with too few impressions in a window are left out.
+    expect(rows.map((r) => r.query)).toEqual(["step challenge app"]);
+    const insights = computeGscInsights({ snapshot: snap(), brandName: "Ex", trackedQuestions: [] });
+    const d = insights.find((i) => i.kind === "dropped")!;
+    expect(d.title).toBe("“step challenge app” fell from position 9.7 to 19.1 in 28 days, off page one.");
+    expect(d.estimate.value).toBe("−9.4");
+    expect(insights.filter((i) => i.kind === "striking").map((i) => i.title).join(" ")).not.toContain("step challenge app");
+    expect(pageCheckTargets(snap())).toEqual([PAGE, "https://www.example.com/calculator"]);
+  });
+
+  test("extracts title, H1, opening text and links to target pages", () => {
+    const f = extractPageFacts(HTML, PAGE, new Set(["example.com/calculator"]));
+    expect(f.title).toBe("Step Challenge App for Friends & Groups | Ex");
+    expect(f.h1).toEqual(["The step challenge app for groups"]);
+    expect(f.opening).toContain("Free step challenge app");
+    expect(f.opening).toContain("Create a private step challenge");
+    expect(f.links).toEqual([{ to: "example.com/calculator", text: "Calc" }]);
+  });
+
+  test("advice says what is already on the page instead of asking for it", async () => {
+    const s = snap();
+    const hub = (links: string) => `<html><head><title>Home</title></head><body><h1>Home</h1>${links}</body></html>`;
+    const pages: Record<string, string> = {
+      [PAGE]: HTML,
+      "https://www.example.com/": hub(`<a href="/step-challenge-app">Step Challenge App</a>`),
+      "https://www.example.com/calculator": hub(""),
+    };
+    const fetchImpl = (async (url: string) =>
+      pages[url] ? new Response(pages[url], { headers: { "content-type": "text/html" } }) : new Response("", { status: 404 })) as unknown as typeof fetch;
+    s.pageChecks = await checkPages({ snapshot: s, targets: pageCheckTargets(s), fetchImpl, resolve: async () => ["93.184.216.34"], now: new Date("2026-12-11T08:00:00Z") });
+    expect(s.pageChecks!.hubs).toEqual(["example.com/step-challenge-app", "example.com", "example.com/calculator"]);
+
+    const a = onPageAdvice({ page: PAGE, query: "step challenge app", checks: s.pageChecks });
+    expect(a.targeting).toBe("/step-challenge-app already has “step challenge app” in its title, H1 and opening text (checked Dec 11), so rewording those won't move it.");
+    expect(a.links).toContain("Link to /step-challenge-app from /calculator");
+    expect(a.alreadyDone).toBe(false);
+
+    const b = onPageAdvice({ page: "https://www.example.com/calculator", query: "steps calculator", checks: s.pageChecks });
+    expect(b.targeting).toContain("We couldn't find “steps calculator” in the title, H1 or opening text");
+
+    // No stored check: the old reminder, which doesn't claim anything about the page.
+    expect(onPageAdvice({ page: PAGE, query: "step challenge app", checks: null }).targeting).toStartWith("Make sure /step-challenge-app answers");
+  });
+
+  test("never fetches off the property or a private address, and follows redirects only on it", async () => {
+    const s = snap();
+    const calls: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      calls.push(url);
+      if (url === PAGE) return new Response(null, { status: 301, headers: { location: "https://evil.test/x" } });
+      return new Response(HTML, { headers: { "content-type": "text/html" } });
+    }) as unknown as typeof fetch;
+    const off = await checkPages({ snapshot: s, targets: [PAGE, "https://other.test/a"], fetchImpl, resolve: async () => ["93.184.216.34"] });
+    expect(off!.pages["example.com/step-challenge-app"]!.ok).toBe(false);
+    expect(off!.pages["other.test/a"]!.ok).toBe(false);
+    expect(calls.some((c) => c.includes("evil.test") || c.includes("other.test"))).toBe(false);
+
+    calls.length = 0;
+    const internal = await checkPages({ snapshot: s, targets: [PAGE], fetchImpl, resolve: async () => ["10.0.0.5"] });
+    expect(Object.values(internal!.pages).every((p) => !p.ok)).toBe(true);
+    expect(calls).toEqual([]);
+    for (const ip of ["127.0.0.1", "169.254.169.254", "192.168.1.1", "172.20.0.1", "100.64.0.1", "::1", "fd00::1", "::ffff:10.0.0.1"]) expect(isPrivateAddress(ip)).toBe(true);
+    for (const ip of ["93.184.216.34", "2606:4700::1111"]) expect(isPrivateAddress(ip)).toBe(false);
+  });
+});
+
+describe("comparison with the pages ranking above", () => {
+  const OWN = "https://www.example.com/step-challenge-app";
+  const page = (h2: string[], extra = "") =>
+    `<html><head><title>t</title></head><body><main><h1>Step challenge app</h1>${h2.map((h) => `<h2>${h}</h2><p>${"word ".repeat(120)}</p>`).join("")}${extra}</main></body></html>`;
+  const TABLE = "<table><tr><th>a</th></tr><tr><td>1</td></tr><tr><td>2</td></tr></table>";
+  const site: Record<string, string> = {
+    [OWN]: page(["How it works"]),
+    "https://a.test/best": page(["1. Pacer for Teams", "Pricing compared", "How we tested", "FAQ"], TABLE),
+    "https://b.test/top": page(["Pacer for Teams", "Step challenge app pricing compared", "Conclusion", "Frequently asked questions"], TABLE),
+    "https://c.test/app": page(["How it works", "Is it free?", "Does it sync?", "Who is it for?"]),
+  };
+  const fetchImpl = (async (url: string) =>
+    site[url] ? new Response(site[url], { headers: { "content-type": "text/html" } }) : new Response("", { status: 404 })) as unknown as typeof fetch;
+  const resolve = async () => ["93.184.216.34"];
+  const serp = async () => [
+    { position: 1, url: "https://a.test/best", domain: "a.test", title: "10 Best Step Challenge Apps" },
+    { position: 2, url: "https://a.test/other", domain: "a.test", title: "Another page on the same site" },
+    { position: 3, url: "https://b.test/top", domain: "www.b.test", title: "Top Step Challenge Apps for Teams" },
+    { position: 4, url: "https://c.test/app", domain: "c.test", title: "StepThing: walk together" },
+    { position: 5, url: "https://gone.test/x", domain: "gone.test", title: "Gone" },
+    { position: 6, url: "https://play.google.com/store/apps/details?id=x", domain: "play.google.com", title: "Step App - Apps on Google Play" },
+    { position: 7, url: "https://reddit.com/", domain: "www.reddit.com", title: "Step challenge apps? : r/x", fetchable: false },
+    { position: 8, url: "https://hidden.test/", domain: "hidden.test", title: "A page whose address Google hid", fetchable: false },
+    { position: 9, url: OWN, domain: "www.example.com", title: "Step Challenge App" },
+    { position: 10, url: "https://below.test/", domain: "below.test", title: "Below us" },
+  ];
+
+  test("reads structure from a page", () => {
+    const c = extractPageContent(site["https://a.test/best"]!);
+    expect(c.headings).toEqual(["1. Pacer for Teams", "Pricing compared", "How we tested", "FAQ"]);
+    expect(c.hasTable).toBe(true);
+    expect(c.hasFaq).toBe(true);
+    expect(c.words).toBeGreaterThan(480);
+    expect(extractPageContent(site[OWN]!).hasFaq).toBe(false);
+    // Three question headings count as an FAQ even without the word.
+    expect(extractPageContent(site["https://c.test/app"]!).hasFaq).toBe(true);
+    // Accordion and definition-list FAQs count too.
+    expect(extractPageContent("<main><details><summary>Is it free?</summary>y</details><details><summary>Does it sync?</summary>y</details><details><summary>Who is it for?</summary>y</details></main>").hasFaq).toBe(true);
+    expect(extractPageContent('<main><section id="faq"><p>x</p></section></main>').hasFaq).toBe(true);
+    expect(isRoundupTitle("10 Best Step Challenge Apps")).toBe(true);
+    expect(isRoundupTitle("StepThing: walk together")).toBe(false);
+    expect(resultKind("apps.apple.com", "Step app")).toBe("store");
+    expect(resultKind("www.facebook.com", "Best free app")).toBe("community");
+  });
+
+  test("compares against the pages above only, one per site", async () => {
+    const c = (await compareWithRanking({ query: "step challenge app", ownUrl: OWN, siteUrl: "sc-domain:example.com", serp, fetchImpl, resolve }))!;
+    expect(c.ownPosition).toBe(9);
+    expect(c.above.map((p) => p.domain)).toEqual(["a.test", "b.test", "c.test", "gone.test", "play.google.com", "reddit.com", "hidden.test"]);
+    expect(c.above.map((p) => p.kind)).toEqual(["roundup", "roundup", "page", "page", "store", "community", "page"]);
+    // Store listings, threads and hidden addresses are classified but never fetched.
+    expect(c.above.map((p) => p.ok)).toEqual([true, true, true, false, false, false, false]);
+    // Shared by two pages, absent from ours; generic and already-covered headings are dropped.
+    // "1. Pacer for Teams" is a list entry, not a topic, so only one page counts for it.
+    expect(c.missingTopics).toEqual([{ heading: "Pricing compared", pages: 2 }]);
+    const a = rankingAdvice({ page: OWN, comparison: c })!;
+    expect(a.evidence).toEqual(["above you (USA results): a.test, b.test and c.test"]);
+    expect(a.todo[0]).toStartWith("2 of the 7 results above you are roundups: “10 Best Step Challenge Apps” (a.test) and “Top Step Challenge Apps for Teams” (b.test).");
+    expect(a.todo[0]).toEndWith("We read a.test and b.test and they don't mention you: ask them to add you first.");
+    expect(c.above.map((p) => p.mentionsYou)).toEqual([false, false, false, null, null, null, null]);
+    const withOne = { ...c, above: c.above.map((p, i) => (i === 0 ? { ...p, mentionsYou: true } : p)) };
+    expect(rankingAdvice({ page: OWN, comparison: withOne })!.todo[0]).toEndWith("You're already in a.test. We read b.test and it doesn't mention you: ask it to add you first.");
+    expect(a.todo[1]).toStartWith("A community thread ranks above you (reddit.com).");
+    // One store listing at position 6 is not enough to call it an app search.
+    expect(a.todo.join(" ")).not.toContain("App-store");
+    expect(a.todo[2]).toBe("Pages above you have sections /step-challenge-app doesn't: “Pricing compared” (2 of 3). Decide which belong on your page and add them.");
+    expect(a.todo.join(" ")).toContain("the pages we read above it have about 500");
+    expect(a.todo.join(" ")).toContain("2 of the 3 pages we read above you have a comparison table and /step-challenge-app doesn't");
+    expect(a.todo.join(" ")).toContain("3 of the 3 pages we read above you have an FAQ");
+    // With one readable page, it is named.
+    const one = rankingAdvice({ page: OWN, comparison: { ...c, above: c.above.slice(0, 1), missingTopics: [] } })!;
+    expect(one.todo.join(" ")).toContain("a.test, which ranks above you, has a comparison table and /step-challenge-app doesn't. Add one.");
+
+    const insights = computeGscInsights({
+      snapshot: { ...fixture(), queries: { current: [{ key: "step challenge app", clicks: 0, impressions: 90, position: 19.1 }], previous: [{ key: "step challenge app", clicks: 2, impressions: 150, position: 9.7 }], currentComplete: true, previousComplete: true }, queryPages: [{ query: "step challenge app", page: OWN, clicks: 0, impressions: 90, position: 19.1 }], rankComparisons: { "step challenge app": c } },
+      brandName: "Ex",
+      trackedQuestions: [],
+    });
+    const d = insights.find((i) => i.kind === "dropped")!;
+    expect(d.todo.join(" ")).toContain("roundups");
+    expect(d.todo.join(" ")).not.toContain("see which results now sit above you");
+  });
+
+  test("reuses a comparison for a week, and one failed search doesn't lose the rest", async () => {
+    let calls = 0;
+    const counting = async (q: string) => {
+      calls++;
+      if (q === "broken") throw new Error("provider down");
+      return serp();
+    };
+    const now = new Date("2026-12-11T00:00:00Z");
+    const first = await compareQueries({ items: [{ query: "broken", page: OWN }, { query: "step challenge app", page: OWN }, { query: "third", page: OWN }], siteUrl: "sc-domain:example.com", serp: counting, fetchImpl, resolve, now });
+    expect(calls).toBe(2); // capped at two searches per sync
+    expect(Object.keys(first.comparisons)).toEqual(["step challenge app"]);
+    expect(first.warnings).toEqual(["ranking comparison: provider down"]);
+    const again = await compareQueries({ items: [{ query: "step challenge app", page: OWN }], siteUrl: "sc-domain:example.com", serp: counting, previous: first.comparisons, fetchImpl, resolve, now: new Date("2026-12-15T00:00:00Z") });
+    expect(calls).toBe(2);
+    expect(again.comparisons["step challenge app"]!.checkedAt).toBe(now.toISOString());
+    await compareQueries({ items: [{ query: "step challenge app", page: OWN }], siteUrl: "sc-domain:example.com", serp: counting, previous: first.comparisons, fetchImpl, resolve, now: new Date("2026-12-19T00:00:00Z") });
+    expect(calls).toBe(3);
+  });
+
+  test("a hidden address is found in the site's sitemap and confirmed by the page's title", async () => {
+    const post = (title: string) => page(["Pacer for Teams", "Pricing compared"]).replace("<title>t</title>", `<title>${title}</title>`);
+    const map: Record<string, [string, string]> = {
+      "https://hidden.test/robots.txt": ["text/plain", "User-agent: *\nSitemap: https://hidden.test/index.xml\n"],
+      "https://hidden.test/index.xml": ["application/xml", `<sitemapindex><sitemap><loc>https://hidden.test/posts.xml</loc></sitemap><sitemap><loc>https://elsewhere.test/x.xml</loc></sitemap></sitemapindex>`],
+      "https://hidden.test/posts.xml": ["text/xml", `<urlset><url><loc>https://hidden.test/blog/master-your-step-challenge/</loc></url><url><loc>https://hidden.test/blog/best-walking-shoes</loc></url><url><loc>https://hidden.test/blog/best-step-challenge-apps</loc></url></urlset>`],
+      "https://hidden.test/blog/master-your-step-challenge/": ["text/html", post("Master Your Step Challenge: Top Apps and Devices for Walkers | Hidden")],
+      "https://hidden.test/blog/best-step-challenge-apps": ["text/html", post("Something else entirely")],
+    };
+    const calls: string[] = [];
+    const f = (async (url: string) => {
+      calls.push(url);
+      return map[url] ? new Response(map[url]![1], { headers: { "content-type": map[url]![0] } }) : new Response("", { status: 404 });
+    }) as unknown as typeof fetch;
+    // By the breadcrumb's slug prefix.
+    expect(await resolveHiddenUrl({ domain: "hidden.test", title: "Unrelated words", pathHint: "master-your-step-chall", fetchImpl: f, resolve })).toEqual(["https://hidden.test/blog/master-your-step-challenge/"]);
+    // By the title alone.
+    expect((await resolveHiddenUrl({ domain: "hidden.test", title: "Master Your Step Challenge: Top Apps and ...", fetchImpl: f, resolve }))[0]).toBe("https://hidden.test/blog/master-your-step-challenge/");
+    // A sitemap on another site is never requested.
+    expect(calls.some((c) => c.includes("elsewhere.test"))).toBe(false);
+    // A candidate whose own title doesn't match the result is rejected.
+    expect(await confirmHiddenPage({ candidates: ["https://hidden.test/blog/best-step-challenge-apps"], title: "10 Best Step Challenge Apps", fetchImpl: f, resolve })).toBeNull();
+
+    const c = (await compareWithRanking({
+      query: "step challenge app", ownUrl: OWN, siteUrl: "sc-domain:example.com", resolve,
+      serp: async () => [
+        { position: 1, url: "https://hidden.test/", domain: "hidden.test", title: "Master Your Step Challenge: Top Apps and Devices for ...", fetchable: false },
+        { position: 2, url: "https://nositemap.test/", domain: "nositemap.test", title: "10 Best Step Challenge Apps", fetchable: false },
+      ],
+      fetchImpl: (async (url: string) => (url === OWN ? new Response(site[OWN], { headers: { "content-type": "text/html" } }) : f(url))) as unknown as typeof fetch,
+    }))!;
+    expect(c.above[0]).toMatchObject({ url: "https://hidden.test/blog/master-your-step-challenge/", ok: true, kind: "roundup" });
+    expect(c.above[1]).toMatchObject({ ok: false, kind: "roundup" });
+  });
+
+  test("results are looked up for the site's main country, and a change of country is not reused", async () => {
+    expect(serpMarket("deu")).toEqual({ location: 2276, language: "de", country: "deu" });
+    expect(serpMarket("xyz").country).toBe("usa");
+    const seen: (string | null | undefined)[] = [];
+    const counting = async (_q: string, opts?: { country?: string | null }) => {
+      seen.push(opts?.country);
+      return serp();
+    };
+    const first = await compareQueries({ items: [{ query: "q", page: OWN }], siteUrl: "sc-domain:example.com", serp: counting, country: "gbr", fetchImpl, resolve });
+    expect(first.comparisons.q!.country).toBe("gbr");
+    await compareQueries({ items: [{ query: "q", page: OWN }], siteUrl: "sc-domain:example.com", serp: counting, country: "usa", previous: first.comparisons, fetchImpl, resolve });
+    expect(seen).toEqual(["gbr", "usa"]);
+  });
+
+  test("AI-gap and declining advice state what the ranking page has", () => {
+    const s = fixture();
+    const targets = pageCheckTargets(s);
+    expect(targets).toContain(`${SITE}/blog/not-indexed`); // the declining page
+    const facts = (hasTable: boolean, hasFaq: boolean) => ({ url: "", ok: true, status: 200, title: "", h1: [], opening: "", links: [], words: 900, hasTable, hasFaq });
+    s.queryPages.push({ query: "open source ai visibility tracker", page: `${SITE}/tracker`, clicks: 96, impressions: 1940, position: 2.4 });
+    s.pageChecks = { checkedAt: "2026-12-11T00:00:00Z", hubs: [], pages: { "openllmrank.io/tracker": facts(false, true), "openllmrank.io/blog/not-indexed": facts(false, false) } };
+    const run = () => computeGscInsights({ snapshot: s, brandName: "OpenLLMRank", trackedQuestions: [{ text: "What is the best open source AI visibility tracker?", brandRate: 0.18, leader: { name: "Profound", rate: 0.7 } }] });
+    expect(run().find((i) => i.kind === "ai_gap")!.todo[1]).toBe("/tracker, the page that ranks, has no comparison table (checked Dec 11). Add one with a one-line answer above it: grounded models quote structured facts.");
+    expect(run().find((i) => i.kind === "declining")!.todo[1]).toStartWith("/blog/not-indexed has no FAQ or table (checked Dec 11).");
+    s.pageChecks.pages["openllmrank.io/tracker"] = facts(true, true);
+    expect(run().find((i) => i.kind === "ai_gap")!.todo[1]).toStartWith("/tracker, the page that ranks, already has a comparison table");
+  });
+
+  test("the search-results provider is off without credentials and parses organic rows", async () => {
+    expect(dataforseoSerpProvider({})).toBeNull();
+    const fake = (async () =>
+      new Response(JSON.stringify({ tasks: [{ status_code: 20000, result: [{ items: [
+        { type: "paid", rank_group: 1, domain: "ad.test", url: "https://ad.test", title: "Ad" },
+        { type: "organic", rank_group: 1, domain: "a.test", url: "https://a.test/x", title: "A" },
+        { type: "organic", rank_group: 2, domain: "b.test", title: "no url" },
+        { type: "organic", rank_group: 3, domain: "google.com", url: "https://google.com/goto?url=abc", title: "Hidden", breadcrumb: "https://www.hidden.test › Blog › master-your-step-chall..." },
+        { type: "organic", rank_group: 4, domain: "google.com", url: "https://google.com/goto?url=def", title: "No breadcrumb" },
+        { type: "organic", rank_group: 5, domain: "play.google.com", url: "https://play.google.com/store/apps/details?id=x", title: "Store" },
+      ] }] }] }))) as unknown as typeof fetch;
+    const provider = dataforseoSerpProvider({ DATAFORSEO_API_KEY: "x" }, fake)!;
+    expect(await provider("q")).toEqual([
+      { position: 1, url: "https://a.test/x", domain: "a.test", title: "A" },
+      // Google's redirect link: the site comes from the breadcrumb and the page is not fetched.
+      { position: 3, url: "https://www.hidden.test/", domain: "www.hidden.test", title: "Hidden", fetchable: false, pathHint: "master-your-step-chall" },
+      { position: 5, url: "https://play.google.com/store/apps/details?id=x", domain: "play.google.com", title: "Store" },
+    ]);
   });
 });

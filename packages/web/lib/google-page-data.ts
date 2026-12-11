@@ -182,6 +182,7 @@ export function buildGooglePageData(args: {
 
 const BUCKET: Record<GscInsight["kind"], ActionItem["bucket"]> = {
   striking: "On-Site",
+  dropped: "On-Site",
   ai_gap: "Off-Site",
   ai_absorbed: "On-Site",
   declining: "On-Site",
