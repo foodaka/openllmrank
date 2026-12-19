@@ -31,7 +31,9 @@ export function renderLlmsTxt(): string {
   const blog = [
     "## Blog",
     "",
-    ...getAllPosts().map((p) => `- [${p.title}](${SITE_URL}/blog/${p.slug}): ${p.description}`),
+    "Each post links its Markdown copy; drop the `.md` for the HTML page.",
+    "",
+    ...getAllPosts().map((p) => `- [${p.title}](${SITE_URL}/blog/${p.slug}.md): ${p.description}`),
   ];
   return [HEAD, tools.join("\n"), compare.join("\n"), blog.join("\n"), TAIL].join("\n\n") + "\n";
 }

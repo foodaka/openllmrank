@@ -2,6 +2,11 @@ import { BrandLogo } from "@/app/_components/brand-logo";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ContactLink } from "../_components/contact-link";
+import { getAllPosts } from "../../lib/blog";
+import {
+  MarkdownAlternateLink,
+  MarkdownFooterLink,
+} from "./_components/markdown-alternate";
 
 // Blog chrome + editorial article styling. openllmrank has no Tailwind / prose
 // utility, so long-form typography is defined here in the same token system as
@@ -22,6 +27,7 @@ export default function BlogLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const slugs = getAllPosts().map((p) => p.slug);
   return (
     <>
       {/* Feed autodiscovery on every blog URL, index and post alike. React 19
@@ -34,6 +40,7 @@ export default function BlogLayout({
         title="openllmrank — Field notes on AI search visibility"
         href="/blog/feed.xml"
       />
+      <MarkdownAlternateLink slugs={slugs} />
 
       <nav className="site-nav">
         <Link href="/" className="wordmark"><BrandLogo /></Link>
@@ -68,6 +75,7 @@ export default function BlogLayout({
           <Link href="/terms">Terms</Link> &middot;{" "}
           <ContactLink>Contact</ContactLink> &middot;{" "}
           <a href="https://github.com/foodaka/openllmrank">Open source CLI</a>
+          <MarkdownFooterLink slugs={slugs} />
         </span>
       </footer>
 
