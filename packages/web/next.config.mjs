@@ -12,6 +12,14 @@ const nextConfig = {
   reactStrictMode: true,
   // Transpile our workspace packages so Next can consume their TS sources.
   transpilePackages: ["@openllmrank/shared"],
+  async rewrites() {
+    return [
+      // Markdown twin of each blog post (lib/markdown-twin.ts). A rewrite, not
+      // a dynamic app/blog/[x] route, so unknown /blog/<slug> URLs keep the
+      // normal 404 page.
+      { source: "/blog/:slug.md", destination: "/api/blog-md/:slug" },
+    ];
+  },
   async redirects() {
     return VERCEL_ALIAS_HOSTS.map((host) => ({
       source: "/:path((?!api/).*)",
