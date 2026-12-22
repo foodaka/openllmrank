@@ -135,35 +135,57 @@ function PropertyPicker({ brand, sites, sitesError, googleEmail }: { brand: Prop
 // ── Chart ──────────────────────────────────────────────────────────────────
 
 type Range = 28 | 90 | 480;
-type Measure = "clicks" | "impressions" | "ai";
+type Series = "clicks" | "impressions" | "ai";
+type Measure = "both" | Series;
+
+const SERIES: Record<Series, { label: string; unit: string; color: string }> = {
+  clicks: { label: "Clicks", unit: "clicks", color: "var(--accent)" },
+  impressions: { label: "Impressions", unit: "impressions", color: "var(--accent)" },
+  ai: { label: "AI answers", unit: "AI impr.", color: "var(--accent-2)" },
+};
+
+const HEADING: Record<Measure, string> = {
+  both: "Clicks and impressions per day",
+  clicks: "Clicks per day",
+  impressions: "Impressions per day",
+  ai: "Impressions inside Google's AI answers",
+};
+
+/** Round up to a clean axis top whose midpoint is a whole number too. */
+function axisMax(values: (number | null)[]): number {
+  const raw = Math.max(1, ...values.map((v) => v ?? 0));
+  const step = Math.pow(10, Math.floor(Math.log10(raw)));
+  const max = Math.ceil(raw / step) * step;
+  return max % 2 === 0 ? max : max + 1;
+}
 
 function TrendChart({ data, windowStart }: { data: GooglePageData["daily"]; windowStart: string }) {
   const [range, setRange] = useState<Range>(90);
-  const [measure, setMeasure] = useState<Measure>("clicks");
+  const [measure, setMeasure] = useState<Measure>("both");
   const [hover, setHover] = useState<number | null>(null);
   const ref = useRef<SVGSVGElement>(null);
   const hasAi = data.some((d) => d.ai !== null);
-  const points = useMemo(() => {
-    const slice = data.slice(-range);
-    return slice.map((d) => ({ date: d.date, v: measure === "ai" ? d.ai : d[measure] }));
-  }, [data, range, measure]);
+  const both = measure === "both";
+  const points = useMemo(() => data.slice(-range), [data, range]);
 
-  const W = 960, H = 220, m = { t: 14, r: 12, b: 28, l: 48 };
-  const vals = points.map((p) => p.v ?? 0);
-  const rawMax = Math.max(1, ...vals);
-  const step = Math.pow(10, Math.floor(Math.log10(rawMax)));
-  const max = Math.ceil(rawMax / step) * step;
+  // Clicks run at a small fraction of impressions, so in the combined view
+  // each line gets its own axis: clicks left, impressions right.
+  const W = 960, H = 220, m = { t: 14, r: both ? 52 : 12, b: 28, l: 48 };
   const x = (i: number) => m.l + (points.length <= 1 ? 0 : (i * (W - m.l - m.r)) / (points.length - 1));
-  const y = (v: number) => m.t + (1 - v / max) * (H - m.t - m.b);
-  let path = "";
-  points.forEach((p, i) => {
-    if (p.v === null) return;
-    path += `${path === "" || points[i - 1]?.v === null ? "M" : "L"}${x(i).toFixed(1)},${y(p.v).toFixed(1)}`;
+  const lines = (both ? (["clicks", "impressions"] as const) : [measure]).map((key) => {
+    const values = points.map((p) => p[key]);
+    const max = axisMax(values);
+    const y = (v: number) => m.t + (1 - v / max) * (H - m.t - m.b);
+    let path = "";
+    values.forEach((v, i) => {
+      if (v === null) return;
+      path += `${path === "" || values[i - 1] === null ? "M" : "L"}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
+    });
+    return { key, ...SERIES[key], color: both && key === "impressions" ? "var(--accent-2)" : SERIES[key].color, values, max, y, path };
   });
-  const ticks = [0, max / 2, max];
+  const gridlines = [0, 0.5, 1];
   const labelEvery = Math.max(1, Math.round(points.length / 6));
   const windowIdx = points.findIndex((p) => p.date >= windowStart);
-  const label = measure === "ai" ? "AI Overview & AI Mode impressions" : measure;
 
   function onMove(e: React.MouseEvent<SVGRectElement>) {
     const r = ref.current?.getBoundingClientRect();
@@ -177,12 +199,12 @@ function TrendChart({ data, windowStart }: { data: GooglePageData["daily"]; wind
   return (
     <section className="gs-block" aria-labelledby="gs-trend-h">
       <div className="gs-block-head">
-        <h3 id="gs-trend-h">{measure === "ai" ? "Impressions inside Google's AI answers" : measure === "clicks" ? "Clicks per day" : "Impressions per day"}</h3>
+        <h3 id="gs-trend-h">{HEADING[measure]}</h3>
         <div className="gs-controls">
           <div className="gs-seg" role="group" aria-label="Measure">
-            {(["clicks", "impressions", ...(hasAi ? (["ai"] as const) : [])] as Measure[]).map((k) => (
+            {(["both", "clicks", "impressions", ...(hasAi ? (["ai"] as const) : [])] as Measure[]).map((k) => (
               <button key={k} type="button" aria-pressed={measure === k} onClick={() => setMeasure(k)}>
-                {k === "ai" ? "AI answers" : k[0]!.toUpperCase() + k.slice(1)}
+                {k === "both" ? "Both" : SERIES[k].label}
               </button>
             ))}
           </div>
@@ -193,32 +215,56 @@ function TrendChart({ data, windowStart }: { data: GooglePageData["daily"]; wind
           </div>
         </div>
       </div>
-      <div className="gs-chart">
-        <svg ref={ref} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${label} per day over the selected range`}>
-          {windowIdx > 0 ? <rect x={x(windowIdx)} y={m.t} width={W - m.r - x(windowIdx)} height={H - m.t - m.b} fill="var(--soft)" /> : null}
-          {ticks.map((t) => (
-            <g key={t}>
-              <line x1={m.l} x2={W - m.r} y1={y(t)} y2={y(t)} stroke="var(--line)" />
-              <text x={m.l - 8} y={y(t) + 4} textAnchor="end" className="gs-axis">{compact(t)}</text>
-            </g>
+      {both ? (
+        <div className="gs-legend">
+          {lines.map((l, i) => (
+            <span key={l.key}>
+              <svg width="18" height="4" aria-hidden="true"><line x1="0" x2="18" y1="2" y2="2" stroke={l.color} strokeWidth={3} /></svg>
+              {l.label} ({i === 0 ? "left" : "right"} scale)
+            </span>
           ))}
+        </div>
+      ) : null}
+      <div className="gs-chart">
+        <svg ref={ref} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${HEADING[measure]} over the selected range`}>
+          {windowIdx > 0 ? <rect x={x(windowIdx)} y={m.t} width={W - m.r - x(windowIdx)} height={H - m.t - m.b} fill="var(--soft)" /> : null}
+          {gridlines.map((g) => {
+            const gy = m.t + (1 - g) * (H - m.t - m.b);
+            return (
+              <g key={g}>
+                <line x1={m.l} x2={W - m.r} y1={gy} y2={gy} stroke="var(--line)" />
+                {lines.map((l, i) => (
+                  <text key={l.key} x={i === 0 ? m.l - 8 : W - m.r + 8} y={gy + 4} textAnchor={i === 0 ? "end" : "start"} className="gs-axis" style={both ? { fill: l.color } : undefined}>
+                    {compact(l.max * g)}
+                  </text>
+                ))}
+              </g>
+            );
+          })}
           {points.map((p, i) => (i % labelEvery === 0 ? <text key={p.date} x={x(i)} y={H - 8} textAnchor="middle" className="gs-axis">{shortDate(p.date)}</text> : null))}
-          <path d={path} fill="none" stroke={measure === "ai" ? "var(--accent-2)" : "var(--accent)"} strokeWidth={2} strokeLinejoin="round" />
-          {hp && hp.v !== null ? (
-            <>
-              <line x1={x(hover!)} x2={x(hover!)} y1={m.t} y2={H - m.b} stroke="var(--ink)" opacity={0.25} />
-              <circle cx={x(hover!)} cy={y(hp.v)} r={4} fill={measure === "ai" ? "var(--accent-2)" : "var(--accent)"} stroke="var(--paper)" strokeWidth={2} />
-            </>
-          ) : null}
+          {lines.map((l) => <path key={l.key} d={l.path} fill="none" stroke={l.color} strokeWidth={2} strokeLinejoin="round" />)}
+          {hp ? <line x1={x(hover!)} x2={x(hover!)} y1={m.t} y2={H - m.b} stroke="var(--ink)" opacity={0.25} /> : null}
+          {hp ? lines.map((l) => {
+            const v = l.values[hover!] ?? null;
+            return v === null ? null : <circle key={l.key} cx={x(hover!)} cy={l.y(v)} r={4} fill={l.color} stroke="var(--paper)" strokeWidth={2} />;
+          }) : null}
           <rect x={m.l} y={0} width={W - m.l - m.r} height={H} fill="transparent" onMouseMove={onMove} onMouseLeave={() => setHover(null)} />
         </svg>
         {hp ? (
-          <div className="gs-tip" style={{ left: `${(x(hover!) / W) * 100}%` }}>
-            {shortDate(hp.date)} · <b>{hp.v === null ? "no data" : `${fmt(hp.v)} ${measure === "ai" ? "AI impr." : measure}`}</b>
+          <div className="gs-tip" style={{ left: `${(x(hover!) / W) * 100}%`, transform: `translate(-${(x(hover!) / W) * 100}%, -110%)` }}>
+            {shortDate(hp.date)}
+            {lines.map((l) => {
+              const v = l.values[hover!] ?? null;
+              return <span key={l.key}> · <b>{v === null ? "no data" : `${fmt(v)} ${v === 1 ? l.unit.replace(/s$/, "") : l.unit}`}</b></span>;
+            })}
           </div>
         ) : null}
       </div>
-      <p className="gs-fine">Shaded: the 28 days the numbers above cover.{measure === "ai" ? " Google reports AI answer data from May 18, 2026." : ""}</p>
+      <p className="gs-fine">
+        Shaded: the 28 days the numbers above cover.
+        {both ? " Each line has its own scale, so compare their shape, not their height." : ""}
+        {measure === "ai" ? " Google reports AI answer data from May 18, 2026." : ""}
+      </p>
     </section>
   );
 }
