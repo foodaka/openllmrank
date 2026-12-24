@@ -6,6 +6,7 @@ import { loadReportData } from "../../../lib/report-data";
 import { authorizeReportAccess, REPORT_ID_RE } from "../../../lib/report-access";
 import { questionRefs } from "../../../lib/report-chat";
 import { reportChatEnabled, renderReportChatWidget } from "../../../lib/report-chat-widget";
+import { ownSitePages } from "../../../lib/own-site-pages";
 import { serviceClient } from "../../../lib/supabase-server";
 
 // Access control lives in lib/report-access.ts (shared with the
@@ -141,9 +142,12 @@ async function renderReportForJob(
     promptRows,
   } = await loadReportData(supabase, job);
 
+  const ownPages = await ownSitePages(cfg.brand.website);
   const html = renderHtmlReport({
     brand_name: brandName,
     competitor_names: competitorNames,
+    competitor_aliases: cfg.competitors.flatMap((c) => c.aliases),
+    competitor_websites: cfg.competitors.map((c) => c.website).filter((w): w is string => Boolean(w)),
     rates,
     gaps,
     calls: callRows,
@@ -153,6 +157,7 @@ async function renderReportForJob(
     generated_at: new Date().toISOString(),
     project_version: PRODUCT_VERSION,
     brand_website: cfg.brand.website,
+    own_pages: ownPages,
     prompts: promptRows,
     configured_models: cfg.providers.map((provider) => ({
       provider: provider.id,

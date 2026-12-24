@@ -100,7 +100,8 @@ function escapeHtml(value: string): string {
 
 export type ReportEmailDigest = {
   citation_rate: number;
-  linked_rate: number;
+  /** Share of answers whose text names the brand (not just its sources). */
+  named_rate: number;
   samples_total: number;
   delta_pts: number | null;
   third_party_share: number | null;
@@ -154,7 +155,7 @@ export function renderReportReadyHtml(args: {
           button: "View report",
         };
   const metricsBlock = d
-    ? `<div class="stats"><div><span class="label">Answer citation rate</span><strong>${fmtPct(d.citation_rate)}</strong></div><div><span class="label">Linked web citations</span><strong>${fmtPct(d.linked_rate)}</strong></div><div><span class="label">Answers analyzed</span><strong>${d.samples_total}</strong></div></div>`
+    ? `<div class="stats"><div><span class="label">Answer citation rate</span><strong>${fmtPct(d.citation_rate)}</strong></div><div><span class="label">Named in the answer</span><strong>${fmtPct(d.named_rate)}</strong></div><div><span class="label">Answers analyzed</span><strong>${d.samples_total}</strong></div></div>`
     : "";
   const sourceNote =
     d && d.top_missing_source
@@ -216,7 +217,7 @@ export function renderReportReadyText(args: {
   const d = args.digest;
   const lines = [
     d
-      ? `${args.brand_name} AI visibility briefing: ${fmtPct(d.citation_rate)} answer citation rate (${fmtPct(d.linked_rate)} linked citations across ${d.samples_total} answers).`
+      ? `${args.brand_name} AI visibility briefing: ${fmtPct(d.citation_rate)} answer citation rate (named in the answer in ${fmtPct(d.named_rate)} of ${d.samples_total} answers).`
       : `Your openllmrank visibility report for ${args.brand_name} is ready.`,
   ];
   if (d?.top_missing_source) {

@@ -17,6 +17,9 @@ import {
 export type HtmlReportArgs = {
   brand_name: string;
   competitor_names: string[];
+  /** Competitor aliases and websites, used to recognise their domains among sources. */
+  competitor_aliases?: string[];
+  competitor_websites?: string[];
   rates: CitationRate[];
   gaps: GapRow[];
   calls: CallRow[];
@@ -33,6 +36,8 @@ export type HtmlReportArgs = {
   failed_calls?: number;
   crawl_findings?: CrawlFindingBrief[];
   source_checks?: SourcePageCheck[];
+  /** The brand's own page URLs (from its sitemap), so actions can point at an existing page. */
+  own_pages?: string[];
 };
 
 type HistoryPoint = {
@@ -110,6 +115,8 @@ export function renderHtmlReport(args: HtmlReportArgs): string {
     brandName: args.brand_name,
     brandWebsite: args.brand_website,
     competitorNames: args.competitor_names,
+    competitorAliases: args.competitor_aliases,
+    competitorWebsites: args.competitor_websites,
     sourceChecks: args.source_checks,
   });
   const questionSummaries = buildQuestionSummaries({
@@ -120,6 +127,8 @@ export function renderHtmlReport(args: HtmlReportArgs): string {
     brandName: args.brand_name,
     brandWebsite: args.brand_website,
     competitorNames: args.competitor_names,
+    competitorAliases: args.competitor_aliases,
+    competitorWebsites: args.competitor_websites,
   });
   const untrackedBrands = discoverUntrackedBrands({
     calls: args.calls,
@@ -204,14 +213,14 @@ html{scroll-behavior:smooth;scroll-padding-top:24px}
 ${failedSamples > 0 ? `<div class="coverage-warning"><strong>Partial data:</strong> ${failedSamples} of ${expectedSamples} planned calls failed. Scores use the ${successfulSamples} successful calls only, so compare this report cautiously.</div>` : ""}
 <section class="hero">
 <div class="score">
-<span class="label">Answer citation rate ${infoTip("Share of successful AI answers where your brand was mentioned or cited. Matches the provider averages and dashboard trend.")}</span>
+<span class="label">Answer citation rate ${infoTip("Share of successful AI answers where your brand was named in the answer or appeared in a web source the AI read. The panel beside it splits the two. Matches the provider averages and dashboard trend.")}</span>
 <strong data-testid="hero-score">${formatPercent(visibility)}</strong>
 <div class="trend">${renderTrend(trend)}</div>
 </div>
 <div class="panel">
 <h2>Signal</h2>
-<p class="muted">${noData ? "No successful calls in this window yet. Run openllmrank run first." : `${escapeHtml(args.brand_name)} was cited in ${formatPercent(visibility)} of ${successfulSamples} sampled answers${hasSources ? `, while ${formatPercent(sourceAnatomy.thirdPartyShare)} of retrieved web sources were third-party sites` : ""}. Explore the actions, sources, and questions below.`}</p>
-${noData ? "" : `<div class="signal-stats"><div><span class="muted">Linked web citations</span><strong>${formatPercent(headline.linkedCitationRate)}</strong></div><div><span class="muted">Prompt coverage</span><strong>${headline.promptsCited} / ${headline.promptsTotal || brandRateRows.length}</strong></div><div><span class="muted">Share of voice</span><strong>${formatPercent(headline.shareOfVoice)}</strong></div></div>`}
+<p class="muted">${noData ? "No successful calls in this window yet. Run openllmrank run first." : `${escapeHtml(args.brand_name)} showed up in ${formatPercent(visibility)} of ${successfulSamples} sampled answers: named in the answer itself in ${formatPercent(headline.namedInAnswerRate)}, and only in a web source the AI read in ${formatPercent(headline.sourceOnlyRate)}${hasSources ? `. ${formatPercent(sourceAnatomy.thirdPartyShare)} of retrieved web sources were third-party sites` : ""}. Explore the actions, sources, and questions below.`}</p>
+${noData ? "" : `<div class="signal-stats"><div><span class="muted">Named in the answer ${infoTip("The answer text a buyer reads names your brand or links your domain.")}</span><strong>${formatPercent(headline.namedInAnswerRate)}</strong></div><div><span class="muted">Only in sources ${infoTip("Your brand was in a page the AI retrieved, but the answer itself did not name you.")}</span><strong>${formatPercent(headline.sourceOnlyRate)}</strong></div><div><span class="muted">Prompt coverage</span><strong>${headline.promptsCited} / ${headline.promptsTotal || brandRateRows.length}</strong></div><div><span class="muted">Share of voice</span><strong>${formatPercent(headline.shareOfVoice)}</strong></div></div>`}
 ${untrackedBrands.length > 0 ? `<div class="untracked-box"><span class="kicker">Untracked brands appearing</span><p style="margin:6px 0 0">Detected outside your competitor list: ${untrackedBrands.slice(0, 3).map((b) => `<strong>${escapeHtml(b.name)}</strong> (${formatPercent(b.rate)})`).join(" · ")}.</p></div>` : ""}
 </div>
 </section>
@@ -298,6 +307,7 @@ function renderPriorityActions(
     brandName: args.brand_name,
     brandWebsite: args.brand_website,
     crawlFindings: args.crawl_findings,
+    ownPages: args.own_pages,
     maxActions: 5,
   });
 

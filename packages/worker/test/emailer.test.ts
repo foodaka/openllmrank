@@ -30,7 +30,7 @@ describe("report-ready email", () => {
       report_url: "https://openllmrank.io/reports/report-id",
       digest: {
         citation_rate: 0.38,
-        linked_rate: 0.19,
+        named_rate: 0.19,
         samples_total: 150,
         delta_pts: 6,
         third_party_share: 0.74,

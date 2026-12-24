@@ -230,6 +230,10 @@ function buildBrief(args: {
     how_measured: `${answers.length} successful AI answers (${samplesPerPair} samples per question and provider), ${failedCalls} failed calls. A citation rate is the share of samples where a brand was named in the answer or appeared in a cited source.`,
     visibility: {
       citation_pct: pct(agent.visibility.citation_rate),
+      // citation_pct split: the answer text named the brand, or it was only in
+      // a page the assistant read. Say which when you quote a rate.
+      named_in_answer_pct: pct(agent.visibility.named_in_answer_rate),
+      only_in_sources_pct: pct(agent.visibility.source_only_rate),
       share_of_voice_pct: pct(agent.visibility.share_of_voice),
       answers_analyzed: agent.visibility.answers_analyzed,
       // The report's headline score: share of question/provider pairs with at

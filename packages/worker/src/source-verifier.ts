@@ -190,6 +190,7 @@ export async function verifyTopRunSources(
     brandName: args.brand.name,
     brandWebsite: args.brand.website,
     competitorNames: args.competitors.map((c) => c.name),
+    competitorAliases: args.competitors.flatMap((c) => c.aliases ?? []),
     competitorWebsites: args.competitors
       .map((c) => c.website)
       .filter((w): w is string => Boolean(w)),

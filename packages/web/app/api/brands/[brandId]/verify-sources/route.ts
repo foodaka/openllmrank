@@ -7,6 +7,7 @@ import {
   inspectPageHtmlForBrands,
   pickThirdPartyUrlsToVerify,
 } from "openllmrank/src/core/source-verify";
+import { fetchAllRows } from "../../../../../lib/fetch-all-rows";
 import { serviceClient, userClient } from "../../../../../lib/supabase-server";
 
 export const dynamic = "force-dynamic";
@@ -48,10 +49,15 @@ export async function POST(_req: Request, ctx: Ctx) {
   }
   const runId = latestRun.run_id as string;
 
-  const { data: pgCalls, error: callsErr } = await supabase
-    .from("calls")
-    .select("id,prompt_id,sample_index,ts,response_text,search_results_json,latency_ms,tokens_in,tokens_out,cost_usd,error_code,error_message")
-    .eq("run_id", runId);
+  const { data: pgCalls, error: callsErr } = await fetchAllRows<Record<string, unknown>>(
+    (from, to) =>
+      supabase
+        .from("calls")
+        .select("id,prompt_id,sample_index,ts,response_text,search_results_json,latency_ms,tokens_in,tokens_out,cost_usd,error_code,error_message")
+        .eq("run_id", runId)
+        .order("id")
+        .range(from, to),
+  );
   if (callsErr || !pgCalls) {
     return NextResponse.json({ error: callsErr?.message ?? "Failed to load run calls" }, { status: 500 });
   }
@@ -89,11 +95,20 @@ export async function POST(_req: Request, ctx: Ctx) {
           .select("prompt_id,prompt_text,model,provider,config_blob,created_at")
           .in("prompt_id", promptIds)
       : Promise.resolve({ data: [], error: null }),
-    supabase
-      .from("citations")
-      .select("call_id,brand,matched_text,kind")
-      .eq("run_id", runId),
+    fetchAllRows<{ call_id: string; brand: string; matched_text: string; kind: string }>(
+      (from, to) =>
+        supabase
+          .from("citations")
+          .select("call_id,brand,matched_text,kind")
+          .eq("run_id", runId)
+          .order("id")
+          .range(from, to),
+    ),
   ]);
+
+  if (citationsRes.error) {
+    return NextResponse.json({ error: citationsRes.error.message }, { status: 500 });
+  }
 
   const citations: CitationRow[] = ((citationsRes.data ?? []) as Array<{
     call_id: string;
@@ -129,6 +144,7 @@ export async function POST(_req: Request, ctx: Ctx) {
     brandName,
     brandWebsite,
     competitorNames: competitors.map((c) => c.name),
+    competitorAliases: competitors.flatMap((c) => c.aliases),
     competitorWebsites: competitors
       .map((c) => c.website)
       .filter((w): w is string => Boolean(w)),

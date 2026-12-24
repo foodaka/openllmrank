@@ -105,6 +105,8 @@ describe("buildAgentReport", () => {
   test("headline numbers come from the stored run_metrics row", () => {
     expect(report.visibility).toEqual({
       citation_rate: 0.5,
+      named_in_answer_rate: 0.5,
+      source_only_rate: 0,
       share_of_voice: 0.57143,
       answers_analyzed: 8,
       failed_calls: 1,
