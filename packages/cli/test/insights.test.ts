@@ -8,6 +8,8 @@ import {
   computeRivalNotes,
   discoverUntrackedBrands,
   extractSourceAnatomy,
+  findOwnComparisonPage,
+  findOwnPageForQuestion,
   inferPromptIntent,
   parseSearchQueries,
   resolveSourceDomain,
@@ -84,6 +86,11 @@ describe("insights engine", () => {
     expect(metrics.answerCitationRate).toBeCloseTo(0.5, 5);
     expect(metrics.linkedSamples).toBe(1);
     expect(metrics.linkedCitationRate).toBeCloseTo(0.25, 5);
+    // p1-oai#0 names Plausible in the text; p2-oai#0 only has it in a source.
+    expect(metrics.namedSamples).toBe(1);
+    expect(metrics.namedInAnswerRate).toBeCloseTo(0.25, 5);
+    expect(metrics.sourceOnlySamples).toBe(1);
+    expect(metrics.sourceOnlyRate).toBeCloseTo(0.25, 5);
     expect(metrics.promptsCited).toBe(2);
     expect(metrics.promptsTotal).toBe(2);
     expect(metrics.promptCoverage).toBe(1);
@@ -363,5 +370,176 @@ describe("insights engine", () => {
     expect(vsAction).toBeDefined();
     expect(vsAction?.title).toContain("stepracers.com/vs/stridekick");
     expect(vsAction?.agentPrompt).toContain("stridekick vs stepracers");
+  });
+});
+
+describe("source classification", () => {
+  const prompts: PromptRow[] = [
+    { prompt_id: "p1", prompt_text: "best step challenge apps for companies", model: "gpt-5.4-mini", provider: "openai", config_blob: "{}", created_at: "2026-12-01T00:00:00Z" },
+  ];
+  const source = (url: string, title = "") => ({ url, title });
+
+  function classify(urls: Array<{ url: string; title?: string }>, responses: string[] = [""]) {
+    const calls = responses.map((text, i) =>
+      makeCall({
+        run_id: "r1",
+        prompt_id: "p1",
+        sample_index: i,
+        response_text: text,
+        search_results_json: JSON.stringify(urls),
+      }),
+    );
+    const anatomy = extractSourceAnatomy({
+      calls,
+      citations: [],
+      prompts,
+      brandName: "Stepracers",
+      brandWebsite: "https://stepracers.com",
+      competitorNames: ["Pacer for Teams", "Big Team Challenge", "Vantage Fit"],
+      competitorAliases: ["movespring.com"],
+      maxSources: 50,
+    });
+    return {
+      anatomy,
+      byDomain: Object.fromEntries(anatomy.topSources.map((s) => [s.domain, s.category])),
+    };
+  }
+
+  test("a distinctive word of a competitor name claims its domain", () => {
+    const { byDomain } = classify([
+      source("https://mypacer.com/blog/best-step-challenge-apps"),
+      source("https://www.vantagefit.io/en/blog/step-challenge-apps/"),
+      source("https://bigteamchallenge.com/"),
+      source("https://movespring.com/blog"),
+      // "teams" and "challenge" are too common to claim a domain.
+      source("https://teamsnap.com/blog/best-apps"),
+      source("https://challengeaccepted.com/best-apps"),
+    ]);
+    expect(byDomain["mypacer.com"]).toBe("competitor");
+    expect(byDomain["vantagefit.io"]).toBe("competitor");
+    expect(byDomain["bigteamchallenge.com"]).toBe("competitor");
+    expect(byDomain["movespring.com"]).toBe("competitor");
+    expect(byDomain["teamsnap.com"]).toBe("editorial");
+    expect(byDomain["challengeaccepted.com"]).toBe("editorial");
+  });
+
+  test("review marketplaces count on every country domain", () => {
+    const { byDomain } = classify([
+      source("https://www.getapp.ca/alternatives/2059884/pacer-for-teams"),
+      source("https://www.getapp.co.uk/alternatives/2059884/pacer-for-teams"),
+      source("https://www.softwaresuggest.com/pacer-for-teams/alternatives"),
+      source("https://www.softwareadvice.ie/alternatives/313025/pacer-for-teams"),
+      source("https://vendor.g2.com/vendors/pacer-health/pacer-for-teams"),
+    ]);
+    expect(Object.values(byDomain)).toEqual(["review", "review", "review", "review", "review"]);
+  });
+
+  test("untracked vendors are not independent coverage", () => {
+    const answer = "1. **Woliba** — wellness suite.\n2. **Outstep** — step races.\n3. **Budget** — cheap options.";
+    const { anatomy, byDomain } = classify(
+      [
+        source("https://woliba.io/blog/best-step-challenge-apps/", "15 Best Step Challenge Apps"),
+        source("https://outstepapp.com/blog/best-step-challenge-apps"),
+        source("https://www.walk15.app/en/news/best-walking-challenge-apps-for-companies"),
+        source("https://distantrace.com/pricing"),
+        source("https://distantrace.com/en/blog/best-step-challenge-app-for-companies-in/"),
+        source("https://budgetbytes.com/best-apps"),
+        source("https://www.techradar.com/best/best-fitness-apps", "Best fitness apps"),
+      ],
+      [answer, answer],
+    );
+    expect(byDomain["woliba.io"]).toBe("competitor");
+    expect(byDomain["outstepapp.com"]).toBe("competitor");
+    expect(byDomain["walk15.app"]).toBe("competitor");
+    expect(byDomain["distantrace.com"]).toBe("competitor");
+    // A bold heading word is not a product name for a domain that only contains it.
+    expect(byDomain["budgetbytes.com"]).toBe("editorial");
+    expect(byDomain["techradar.com"]).toBe("editorial");
+    expect(anatomy.thirdPartyShare).toBeCloseTo(2 / 7, 5);
+  });
+
+  test("get-listed outreach goes to independent list pages, not vendor blogs or guides", () => {
+    const urls = [
+      source("https://mypacer.com/blog/best-step-challenge-apps"),
+      source("https://example-news.com/2026/04/how-to-run-a-step-challenge", "How to run a step challenge"),
+      source("https://www.techradar.com/best/best-step-challenge-apps", "Best step challenge apps"),
+    ];
+    const calls = [0, 1].map((i) =>
+      makeCall({ run_id: "r1", prompt_id: "p1", sample_index: i, response_text: "Pacer for Teams leads.", search_results_json: JSON.stringify(urls) }),
+    );
+    const citations: CitationRow[] = [0, 1].flatMap((i) => [
+      { run_id: "r1", prompt_id: "p1", sample_index: i, brand: "Pacer for Teams", matched_text: "Pacer for Teams", kind: "name" },
+      ...urls.map((u) => ({ run_id: "r1", prompt_id: "p1", sample_index: i, brand: "Pacer for Teams", matched_text: u.url, kind: "grounded_source" })),
+    ]);
+    const args = {
+      calls,
+      citations,
+      prompts,
+      brandName: "Stepracers",
+      brandWebsite: "https://stepracers.com",
+      competitorNames: ["Pacer for Teams"],
+    };
+    const anatomy = extractSourceAnatomy(args);
+    const rates = computeRates(calls, citations, prompts, ["Stepracers", "Pacer for Teams"]);
+    const questions = buildQuestionSummaries({ ...args, rates });
+    const actions = buildActionPlan({ questions, sourceAnatomy: anatomy, brandName: "Stepracers", brandWebsite: "https://stepracers.com" });
+    const listing = actions.find((a) => a.key.startsWith("offsite-editorial:"));
+    expect(listing?.title).toBe("Get listed on techradar.com");
+  });
+});
+
+describe("existing pages on the brand's site", () => {
+  const ownPages = [
+    "https://www.stepracers.com/",
+    "https://www.stepracers.com/resources/best-step-challenge-apps-for-companies",
+    "https://www.stepracers.com/resources/pacer-for-teams-alternative",
+    "https://www.stepracers.com/resources/how-to-run-a-company-step-challenge",
+    "https://www.stepracers.com/winter-step-challenge",
+  ];
+
+  test("finds a comparison page by rival name plus vs / alternative", () => {
+    expect(findOwnComparisonPage(ownPages, "Pacer for Teams")).toBe(
+      "https://www.stepracers.com/resources/pacer-for-teams-alternative",
+    );
+    expect(findOwnComparisonPage(ownPages, "YuMuuv")).toBeNull();
+  });
+
+  test("finds a page whose path covers most of a question", () => {
+    expect(findOwnPageForQuestion(ownPages, "What are the best employee step challenge platforms?")).toBe(
+      "https://www.stepracers.com/resources/best-step-challenge-apps-for-companies",
+    );
+    expect(findOwnPageForQuestion(ownPages, "How can I run a fun step challenge for employees?")).toBe(
+      "https://www.stepracers.com/resources/how-to-run-a-company-step-challenge",
+    );
+    // Two shared words ("step challenge") are not enough.
+    expect(findOwnPageForQuestion(ownPages, "Which step challenge prizes motivate remote staff?")).toBeNull();
+  });
+
+  test("actions say improve the existing page instead of publishing a new one", () => {
+    const prompts: PromptRow[] = [
+      { prompt_id: "p1", prompt_text: "What are the best alternatives to Pacer for Teams?", model: "gpt-5.4-mini", provider: "openai", config_blob: "{}", created_at: "2026-12-01T00:00:00Z" },
+      { prompt_id: "p2", prompt_text: "What are the best employee step challenge platforms?", model: "gpt-5.4-mini", provider: "openai", config_blob: "{}", created_at: "2026-12-01T00:00:00Z" },
+    ];
+    const calls = ["p1", "p2"].flatMap((prompt_id) =>
+      [0, 1].map((i) => makeCall({ run_id: "r1", prompt_id, sample_index: i, response_text: "Pacer for Teams is the pick." })),
+    );
+    const citations: CitationRow[] = calls.map((c) => ({
+      run_id: "r1", prompt_id: c.prompt_id, sample_index: c.sample_index, brand: "Pacer for Teams", matched_text: "Pacer for Teams", kind: "name",
+    }));
+    const args = { calls, citations, prompts, brandName: "Stepracers", brandWebsite: "https://stepracers.com", competitorNames: ["Pacer for Teams"] };
+    const rates = computeRates(calls, citations, prompts, ["Stepracers", "Pacer for Teams"]);
+    const questions = buildQuestionSummaries({ ...args, rates });
+    const sourceAnatomy = extractSourceAnatomy(args);
+
+    const without = buildActionPlan({ questions, sourceAnatomy, brandName: "Stepracers", brandWebsite: "https://stepracers.com" });
+    expect(without.some((a) => a.title.startsWith("Publish a dedicated stepracers.com/vs/pacer-for-teams"))).toBe(true);
+
+    const withPages = buildActionPlan({ questions, sourceAnatomy, brandName: "Stepracers", brandWebsite: "https://stepracers.com", ownPages });
+    const titles = withPages.map((a) => a.title);
+    expect(titles).toContain(
+      "Improve your existing Pacer for Teams comparison page (stepracers.com/resources/pacer-for-teams-alternative)",
+    );
+    expect(titles.some((t) => t.startsWith("Improve your existing page stepracers.com/resources/best-step-challenge-apps-for-companies"))).toBe(true);
+    expect(titles.some((t) => t.startsWith("Publish") || t.startsWith("Ship"))).toBe(false);
   });
 });

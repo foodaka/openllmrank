@@ -13,6 +13,7 @@ import { sendReport, sendSnapshotReady, type ReportEmailDigest } from "./emailer
 import { alert } from "./alerts";
 import { env } from "./env";
 import { signedReportUrl } from "@openllmrank/shared/report-token";
+import { fetchSitePages } from "@openllmrank/crawl";
 import { renderHtmlReport } from "openllmrank/src/core/render-html";
 import type {
   CallRow,
@@ -80,6 +81,7 @@ async function renderReportFromPg(
   const cfg = row.config_jsonb;
   const brand_name = cfg.brand.name;
   const competitor_names = cfg.competitors.map((c) => c.name);
+  const competitor_aliases = cfg.competitors.flatMap((c) => c.aliases);
 
   // Scope every query to the SPECIFIC cli_run_id from the completed
   // attempt. Without this, a job that was retried by stale-lease reclaim
@@ -176,10 +178,16 @@ async function renderReportFromPg(
     ...competitor_names,
   ]);
   const gaps = computeGap(rates, brand_name, competitor_names);
+  // The brand's own pages, so actions can say "improve this page". Best effort.
+  const ownPages = cfg.brand.website
+    ? await fetchSitePages(cfg.brand.website, { totalTimeoutMs: 8_000 })
+    : [];
 
   const html = renderHtmlReport({
     brand_name,
     competitor_names,
+    competitor_aliases,
+    own_pages: ownPages,
     rates,
     gaps,
     calls,
@@ -313,6 +321,7 @@ async function renderReportFromPg(
     brandName: brand_name,
     brandWebsite: cfg.brand.website,
     competitorNames: competitor_names,
+    competitorAliases: competitor_aliases,
     sourceChecks,
   });
   const rivalNotes = computeRivalNotes({
@@ -325,6 +334,7 @@ async function renderReportFromPg(
     brandName: brand_name,
     brandWebsite: cfg.brand.website,
     competitorNames: competitor_names,
+    competitorAliases: competitor_aliases,
   });
   const questions = buildQuestionSummaries({
     calls,
@@ -334,6 +344,7 @@ async function renderReportFromPg(
     brandName: brand_name,
     brandWebsite: cfg.brand.website,
     competitorNames: competitor_names,
+    competitorAliases: competitor_aliases,
   });
   const actions = buildActionPlan({
     questions,
@@ -341,6 +352,7 @@ async function renderReportFromPg(
     brandName: brand_name,
     brandWebsite: cfg.brand.website,
     rivalNotes,
+    ownPages,
     maxActions: 1,
   });
 
@@ -349,7 +361,7 @@ async function renderReportFromPg(
 
   const digest: ReportEmailDigest = {
     citation_rate: headline.answerCitationRate,
-    linked_rate: headline.linkedCitationRate,
+    named_rate: headline.namedInAnswerRate,
     samples_total: headline.samplesTotal,
     delta_pts: deltaPts,
     third_party_share: anatomy.totalUrls > 0 ? anatomy.thirdPartyShare : null,

@@ -12,6 +12,7 @@ import {
   type GapRow,
 } from "openllmrank/src/core/gap";
 import type { StoredRunMetrics } from "./agent-report";
+import { fetchAllRows } from "./fetch-all-rows";
 import type { serviceClient } from "./supabase-server";
 
 // Loads one completed job's run out of Postgres and shapes it like the CLI's
@@ -100,11 +101,15 @@ export async function loadReportData(
     config_hash: run.config_hash,
   }));
 
-  const { data: pgCalls, error: callsErr } = await supabase
-    .from("calls")
-    .select("id,run_id,prompt_id,sample_index,ts,response_text,search_results_json,latency_ms,tokens_in,tokens_out,cost_usd,error_code,error_message")
-    .eq("user_id", job.user_id)
-    .in("run_id", pgRunIds);
+  const { data: pgCalls, error: callsErr } = await fetchAllRows<PgCallRow>((from, to) =>
+    supabase
+      .from("calls")
+      .select("id,run_id,prompt_id,sample_index,ts,response_text,search_results_json,latency_ms,tokens_in,tokens_out,cost_usd,error_code,error_message")
+      .eq("user_id", job.user_id)
+      .in("run_id", pgRunIds)
+      .order("id")
+      .range(from, to),
+  );
   if (callsErr) throw new Error(`calls: ${callsErr.message}`);
 
   const callRows = ((pgCalls ?? []) as PgCallRow[]).map((call): CallRow => ({
@@ -148,11 +153,16 @@ export async function loadReportData(
     ]),
   );
 
-  const { data: pgCitations, error: citationsErr } = await supabase
-    .from("citations")
-    .select("call_id,run_id,brand,matched_text,kind")
-    .eq("user_id", job.user_id)
-    .in("run_id", pgRunIds);
+  const { data: pgCitations, error: citationsErr } = await fetchAllRows<PgCitationRow>(
+    (from, to) =>
+      supabase
+        .from("citations")
+        .select("call_id,run_id,brand,matched_text,kind")
+        .eq("user_id", job.user_id)
+        .in("run_id", pgRunIds)
+        .order("id")
+        .range(from, to),
+  );
   if (citationsErr) throw new Error(`citations: ${citationsErr.message}`);
 
   const citationRows = ((pgCitations ?? []) as PgCitationRow[])

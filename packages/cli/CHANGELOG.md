@@ -12,6 +12,13 @@ All notable changes to openllmrank are documented here. The format is based on [
 
 - Read full AI responses beneath each report question without cramped table cells or nested scrolling. Filter questions by provider or search text, and follow safely rendered source links.
 - Reports show clearer provider names, percentage-point gaps, and responsive evidence layouts.
+- The report headline splits the answer citation rate into "named in the answer" (the brand or its domain is in the answer text) and "only in sources" (the brand is only in a page the AI retrieved).
+- Source categories recognise competitors' other domains (a competitor named "Pacer for Teams" owns mypacer.com), competitor aliases that are domains, review marketplaces on every country domain, and untracked vendors (products the answers list, sites with pricing or demo pages, `.app` domains). These count as competitor sites, no longer as editorial coverage.
+- "Get listed on…" actions only point at pages that list, compare or review products.
+
+### Fixed
+
+- Reports no longer tell a brand to publish a comparison or decision page it already has. Pass the site's page URLs as `own_pages` and the action says "Improve your existing page" with a link instead.
 
 ## [0.3.0] - 2026-07-13
 

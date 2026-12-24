@@ -56,6 +56,7 @@ export const reportCmd = defineCommand({
       ? renderHtmlReport({
           brand_name: cfg.brand.name,
           competitor_names: cfg.competitors.map((c) => c.name),
+          competitor_aliases: cfg.competitors.flatMap((c) => c.aliases),
           rates,
           gaps,
           calls,

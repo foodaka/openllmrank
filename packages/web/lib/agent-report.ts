@@ -1,4 +1,5 @@
 import type { CitationRate } from "openllmrank/src/core/gap";
+import { computeHeadlineMetrics } from "openllmrank/src/core/insights";
 import { findGroundedSource } from "openllmrank/src/core/render-html";
 import type { ReportData } from "./report-data";
 
@@ -24,8 +25,12 @@ export type AgentReport = {
   website: string | null;
   summary: string;
   visibility: {
-    /** Share of AI answers that cited the brand, 0..1. */
+    /** Share of AI answers that cited the brand, in the text or a source, 0..1. */
     citation_rate: number | null;
+    /** Share of AI answers whose text names the brand, 0..1. */
+    named_in_answer_rate: number;
+    /** Share of AI answers where the brand was only in a retrieved source, 0..1. */
+    source_only_rate: number;
     /** Brand citations / (brand + competitor citations), 0..1. */
     share_of_voice: number | null;
     answers_analyzed: number | null;
@@ -146,10 +151,19 @@ export function buildAgentReport(args: {
       };
     });
 
+  const headline = computeHeadlineMetrics({
+    calls: data.callRows,
+    citations: data.citationRows,
+    prompts: data.promptRows,
+    brandName,
+    competitorNames,
+  });
+
   const summaryParts: string[] = [];
   if (metrics) {
     summaryParts.push(
       `${brandName} was cited in ${pct(metrics.own_citation_rate)} of ${metrics.samples_total} AI answers across ${measured.length} assistants (share of voice against the tracked competitors: ${pct(metrics.share_of_voice)}).`,
+      `The answer text named ${brandName} in ${pct(headline.namedInAnswerRate)} of answers; in the other ${pct(headline.sourceOnlyRate)} it was only in a web source the AI read.`,
     );
     if (topCompetitor) {
       summaryParts.push(
@@ -174,6 +188,8 @@ export function buildAgentReport(args: {
     summary: summaryParts.join(" "),
     visibility: {
       citation_rate: metrics?.own_citation_rate ?? null,
+      named_in_answer_rate: round(headline.namedInAnswerRate),
+      source_only_rate: round(headline.sourceOnlyRate),
       share_of_voice: metrics?.share_of_voice ?? null,
       answers_analyzed: metrics?.samples_total ?? null,
       failed_calls: args.failedCalls,

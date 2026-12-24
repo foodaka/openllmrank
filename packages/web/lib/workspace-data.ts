@@ -27,6 +27,8 @@ import {
   type UntrackedBrand,
 } from "openllmrank/src/core/insights";
 import type { DashBrand, RunMetric } from "./dashboard-data";
+import { fetchAllRows } from "./fetch-all-rows";
+import { ownSitePages } from "./own-site-pages";
 import { serviceClient, userClient } from "./supabase-server";
 
 export type BrandAnnotation = {
@@ -99,23 +101,31 @@ async function loadRunBundle(
 
   // Gracefully fall back if migration 0017's search_queries_json column is not yet applied.
   let pgCalls: PgCall[] | null = null;
-  const withFanout = await supabase
-    .from("calls")
-    .select(
-      "id,prompt_id,sample_index,ts,response_text,search_results_json,search_queries_json,latency_ms,tokens_in,tokens_out,cost_usd,error_code,error_message",
-    )
-    .eq("run_id", runId);
-  if (!withFanout.error) {
-    pgCalls = (withFanout.data ?? []) as PgCall[];
-  } else {
-    const fallback = await supabase
+  const withFanout = await fetchAllRows<PgCall>((from, to) =>
+    supabase
       .from("calls")
       .select(
-        "id,prompt_id,sample_index,ts,response_text,search_results_json,latency_ms,tokens_in,tokens_out,cost_usd,error_code,error_message",
+        "id,prompt_id,sample_index,ts,response_text,search_results_json,search_queries_json,latency_ms,tokens_in,tokens_out,cost_usd,error_code,error_message",
       )
-      .eq("run_id", runId);
+      .eq("run_id", runId)
+      .order("id")
+      .range(from, to),
+  );
+  if (!withFanout.error) {
+    pgCalls = withFanout.data;
+  } else {
+    const fallback = await fetchAllRows<PgCall>((from, to) =>
+      supabase
+        .from("calls")
+        .select(
+          "id,prompt_id,sample_index,ts,response_text,search_results_json,latency_ms,tokens_in,tokens_out,cost_usd,error_code,error_message",
+        )
+        .eq("run_id", runId)
+        .order("id")
+        .range(from, to),
+    );
     if (fallback.error) throw new Error(`calls: ${fallback.error.message}`);
-    pgCalls = (fallback.data ?? []) as PgCall[];
+    pgCalls = fallback.data;
   }
 
   const rawCalls = pgCalls;
@@ -153,10 +163,14 @@ async function loadRunBundle(
           .select("prompt_id,prompt_text,model,provider,config_blob,created_at")
           .in("prompt_id", promptIds)
       : Promise.resolve({ data: [], error: null }),
-    supabase
-      .from("citations")
-      .select("call_id,brand,matched_text,kind")
-      .eq("run_id", runId),
+    fetchAllRows<PgCitation>((from, to) =>
+      supabase
+        .from("citations")
+        .select("call_id,brand,matched_text,kind")
+        .eq("run_id", runId)
+        .order("id")
+        .range(from, to),
+    ),
   ]);
 
   if (promptsRes.error) throw new Error(`prompts: ${promptsRes.error.message}`);
@@ -361,6 +375,7 @@ export async function getBrandWorkspaceData(args: {
   const competitorWebsites = cfg?.competitors
     .map((c) => c.website)
     .filter((w): w is string => Boolean(w));
+  const competitorAliases = cfg?.competitors.flatMap((c) => c.aliases);
   const allBrandNames = [args.brand.name, ...competitorNames];
 
   const rates = computeRates(
@@ -395,6 +410,7 @@ export async function getBrandWorkspaceData(args: {
     brandName: args.brand.name,
     brandWebsite: args.brand.website ?? cfg?.brand.website ?? null,
     competitorNames,
+    competitorAliases,
     competitorWebsites,
     sourceChecks,
   });
@@ -409,6 +425,7 @@ export async function getBrandWorkspaceData(args: {
     brandName: args.brand.name,
     brandWebsite: args.brand.website ?? cfg?.brand.website ?? null,
     competitorNames,
+    competitorAliases,
     competitorWebsites,
   });
 
@@ -420,6 +437,8 @@ export async function getBrandWorkspaceData(args: {
     brandName: args.brand.name,
     brandWebsite: args.brand.website ?? cfg?.brand.website ?? null,
     competitorNames,
+    competitorAliases,
+    competitorWebsites,
     previousRates,
   });
 
@@ -448,6 +467,7 @@ export async function getBrandWorkspaceData(args: {
     brandWebsite: args.brand.website ?? cfg?.brand.website ?? null,
     crawlFindings: crawlBriefs,
     rivalNotes,
+    ownPages: await ownSitePages(args.brand.website ?? cfg?.brand.website ?? null),
     maxActions: 6,
   });
 

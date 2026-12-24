@@ -427,10 +427,10 @@ export function BrandWorkspace(props: {
               </span>
             </div>
             <div className="ws-ledger-cell">
-              <span className="ws-ledger-label">Linked web citations</span>
-              <strong className="ws-ledger-value">{pct(workspace.headline.linkedCitationRate)}</strong>
+              <span className="ws-ledger-label">Named in the answer</span>
+              <strong className="ws-ledger-value">{pct(workspace.headline.namedInAnswerRate)}</strong>
               <span className="ws-ledger-note">
-                {workspace.headline.linkedSamples} included a URL/source
+                {workspace.headline.namedSamples} named you; {workspace.headline.sourceOnlySamples} only in sources
               </span>
             </div>
             <div className="ws-ledger-cell">
